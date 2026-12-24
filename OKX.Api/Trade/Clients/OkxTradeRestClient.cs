@@ -104,7 +104,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("rpiTakerAccess", rpiTakerAccess);
         parameters.AddOptional("rpiPxRound", rpiPriceRound);
         parameters.AddOptionalEnum("outcome", outcome);
-        parameters.AddOptional("attachAlgoOrds", attachedAlgoOrders);
+        parameters.AddOptional("attachAlgoOrds", PrepareAttachments(attachedAlgoOrders));
 
         return SendTradeOneAsync<OkxTradeOrderPlaceResponse>("api/v5/trade/order", parameters,
             [PlaceRateLimitOrder(instrumentId, orderType)], OkxTradeRateLimitOperation.Place, ct);
@@ -134,7 +134,11 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         };
 
         var parameters = new ParameterCollection();
-        parameters.SetBody(payload);
+        parameters.SetBody((Func<object>)(() =>
+        {
+            payload.AttachedAlgoOrders = payload.AttachedAlgoOrders?.ToArray();
+            return payload;
+        }));
 
         return SendTradeOneAsync<OkxTradeOrderPlaceResponse>("api/v5/trade/order", parameters,
             [PlaceRateLimitOrder(payload.InstrumentId, payload.OrderType)], OkxTradeRateLimitOperation.Place, ct);
@@ -167,7 +171,13 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         }).ToList();
 
         var parameters = new ParameterCollection();
-        parameters.SetBody(payload);
+        parameters.SetBody((Func<object>)(() =>
+        {
+            var attachments = new AttachmentSnapshots<OkxTradeOrderPlaceRequestAttachedAlgo>();
+            foreach (var order in payload)
+                order.AttachedAlgoOrders = attachments.Get(order.AttachedAlgoOrders);
+            return payload;
+        }));
 
         return SendTradeListAsync<OkxTradeOrderPlaceResponse>("api/v5/trade/batch-orders", parameters,
             payload.Select(order => PlaceRateLimitOrder(order.InstrumentId, order.OrderType)), OkxTradeRateLimitOperation.Place, ct);
@@ -265,7 +275,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("rpiTakerAccess", rpiTakerAccess);
         parameters.AddOptional("rpiPxRound", rpiPriceRound);
         parameters.AddOptionalEnum("speedBump", speedBump);
-        parameters.AddOptional("attachAlgoOrds", attachedAlgoOrders);
+        parameters.AddOptional("attachAlgoOrds", PrepareAttachments(attachedAlgoOrders));
 
         return SendTradeOneAsync<OkxTradeOrderAmend>("api/v5/trade/amend-order", parameters,
             [new OkxTradeRateLimitOrder(instrumentId)], OkxTradeRateLimitOperation.Amend, ct);
@@ -296,7 +306,13 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 
         var parameters = new ParameterCollection();
         var payload = orderList.Select(order => order with { InstrumentIdCode = null }).ToList();
-        parameters.SetBody(payload);
+        parameters.SetBody((Func<object>)(() =>
+        {
+            var attachments = new AttachmentSnapshots<OkxTradeOrderAmendRequestAttachedAlgo>();
+            foreach (var order in payload)
+                order.AttachedAlgoOrders = attachments.Get(order.AttachedAlgoOrders);
+            return payload;
+        }));
 
 #pragma warning disable CS0618 // instId is still required for REST batch amendment.
         return SendTradeListAsync<OkxTradeOrderAmend>("api/v5/trade/amend-batch-orders", parameters,
@@ -306,6 +322,27 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 
     private static OkxTradeRateLimitOrder PlaceRateLimitOrder(string? instrumentId, OkxTradeOrderType orderType)
         => new(instrumentId, isMmp: orderType is OkxTradeOrderType.MarketMakerProtection or OkxTradeOrderType.MarektMakerProtectionAndPostOnly);
+
+    // ApiSharp resolves Func<object> after rate limiting and before its repeated serialization passes.
+    private static Func<object>? PrepareAttachments<T>(IEnumerable<T>? source)
+        => source == null ? null : () => source.ToArray();
+
+    // A batch can share one single-use sequence between multiple parent orders.
+    private sealed class AttachmentSnapshots<T>
+    {
+        private readonly List<(IEnumerable<T> Source, T[] Items)> _snapshots = [];
+
+        public T[]? Get(IEnumerable<T>? source)
+        {
+            if (source is null) return null;
+            foreach (var snapshot in _snapshots)
+                if (ReferenceEquals(snapshot.Source, source)) return snapshot.Items;
+
+            var items = source.ToArray();
+            _snapshots.Add((source, items));
+            return items;
+        }
+    }
 
     private async Task<RestCallResult<T>> SendTradeOneAsync<T>(string endpoint, ParameterCollection parameters,
         IEnumerable<OkxTradeRateLimitOrder> orders, OkxTradeRateLimitOperation operation, CancellationToken ct) where T : class
@@ -1085,7 +1122,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("reduceOnly", request.ReduceOnly);
         parameters.AddOptionalEnum("tgtCcy", request.QuantityType);
         parameters.AddOptionalEnum("outcome", request.Outcome);
-        parameters.AddOptional("attachAlgoOrds", request.AttachedAlgoOrders);
+        parameters.AddOptional("attachAlgoOrds", PrepareAttachments(request.AttachedAlgoOrders));
 
         return ProcessOneRequestAsync<OkxTradeOrderPrecheck>(GetUri("api/v5/trade/order-precheck"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
     }

@@ -155,6 +155,12 @@ var precheck = await api.Trade.OrderPrecheckAsync(new OkxTradeOrderPrecheckReque
 });
 ```
 
+### REST attached orders
+
+[Place](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-order), [batch place](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-multiple-orders), [amend](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-order), [batch amend](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-multiple-orders) and [precheck](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-order-precheck) accept `attachAlgoOrds`. The REST client reads the supplied sequence once per request before signing. Batch parents sharing the same sequence instance use the same snapshot. A failure reading any attachment stops the entire request before transmission.
+
+**For separate calls, materialize a one-shot source before the first call.** For example, use `var protection = source.ToArray();` before precheck and pass that array to both precheck and placement. A consumed iterator cannot be recovered. Do not mutate order objects during a request. Confirm the resulting order state separately. This change does not establish WebSocket support for attached orders.
+
 ### Order and transaction queries
 
 [Order details](https://www.okx.com/docs-v5/en/#order-book-trading-trade-get-order-details) require an instrument and an order ID or client order ID. On [open orders](https://www.okx.com/docs-v5/en/#order-book-trading-trade-get-order-list) and [order history](https://www.okx.com/docs-v5/en/#order-book-trading-trade-get-order-history-last-7-days), use either `OrderType` or a nonempty `OrderTypes` collection. Use `After` for earlier records and `Before` for newer records. The [three-month history](https://www.okx.com/docs-v5/en/#order-book-trading-trade-get-order-history-last-3-months) excludes canceled orders with no fills.

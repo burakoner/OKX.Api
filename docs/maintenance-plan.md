@@ -1,5 +1,16 @@
 # Maintenance Execution Contract
 
+## December 24 review follow-up
+
+Review baseline `ea28aa4`. Hold publication until the safety findings are resolved and reviewed.
+
+1. **F1 complete** — Preserve [REST attached orders](./reference/trade.md#rest-attached-orders) on single and batch Place/Amend and Precheck. The five current OKX contracts were checked again. [ApiSharp 4.5.1](https://github.com/burakoner/ApiSharp/blob/310244c1e66a632f17dece27973fb614aaa9bb7c/ApiSharp/RestApiClient.cs#L371) resolves body factories after rate limiting but serializes their results repeatedly. Snapshot each source there, once per request, without replacing the caller's properties. Recheck that behavior on SDK upgrades.
+2. **F2 next** — Protect signed REST logging, including Trace headers. Keep Travel Rule privacy coverage.
+3. **F3 open** — Check incomplete order acknowledgements without losing partial results or replaying orders.
+4. **F4 and F5 open** — Validate explicit success codes, Boolean results and GLP-C enrollment identities. Review compatibility and documentation before release.
+
+F1 evidence: eight loopback cases reproduced empty protection arrays before the fix despite valid signatures. Eleven new regressions cover these paths, split TP/SL ordering, pre-cancellation and failed enumeration. All 360 Trade and 852 offline tests pass. Release builds for both netstandard targets and examples pass without warnings. No live exchange operations, WebSocket changes, version bump or publication.
+
 ## December 24, 2026 refresh
 
 Source baseline `1dd5dd0` (5.6.1001). Compare [current OKX contracts](https://www.okx.com/docs-v5/en/) with the [change log](https://www.okx.com/docs-v5/log_en/), including entries added behind the previous cutoff. Work in small verified groups and review the forward scope before packaging locally.
