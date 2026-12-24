@@ -141,7 +141,7 @@ REST responses and correlated trading commands require an explicit success code 
 - [Trade mass cancel](../reference/trade.md#operational-controls), [Spread mass cancel](https://www.okx.com/docs-v5/en/#spread-trading-rest-api-cancel-all-orders), [MMP reset](https://www.okx.com/docs-v5/en/#trading-account-rest-api-reset-mmp-status), [quote product settings](https://www.okx.com/docs-v5/en/#block-trading-rest-api-set-quote-products) and [copy settings](../reference/copy-trading.md) require one Boolean `result: true` for confirmation. Explicit `false` is preserved with `Success=false`; missing or malformed data is not an implicit `false`. [Travel Rule](../reference/funding.md#travel-rule-deposits) also requires a true Boolean and returns no confirmation object on failure.
 - [Invitee relation](../reference/affiliate.md) can legitimately return `false`. [Automatic borrowing and repayment](../reference/account.md#margin-borrow-and-collateral) return the actual state. Do not infer success from a non-null payload alone.
 
-An unconfirmed action may have reached OKX. Inspect any [partial order results](../reference/trade.md#order-acknowledgements-and-partial-failure) and reconcile state before retrying. Avoid logging raw errors or responses; see [REST logging](./authentication.md#rest-logging).
+An unconfirmed action may have reached OKX. Inspect any [partial order results](../reference/trade.md#order-acknowledgements-and-partial-failure) and reconcile state before retrying. Keep `RawResponse` off by default. Avoid logging complete results or errors; see [REST error bodies](./authentication.md#rest-error-bodies).
 
 ## Related Pages
 

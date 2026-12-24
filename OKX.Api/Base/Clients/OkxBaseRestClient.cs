@@ -33,6 +33,19 @@ public abstract class OkxBaseRestClient : RestApiClient
         var result = await base.SendRequestAsync<T>(uri, method, cancellationToken, signed, queryParameters,
             bodyParameters, headerParameters, serialization, deserializer, ignoreRatelimit, requestWeight).ConfigureAwait(false);
 
+        // ApiSharp 4.5.1 retains non-2xx bodies regardless of RawResponse. It also puts
+        // non-JSON HTTP errors and parser input directly into the returned error object.
+        var raw = Options.RawResponse ? result.Raw : "";
+        var error = result.Error;
+        if (error is DeserializeError)
+            error = new DeserializeError("Could not read the OKX response. The outcome is unconfirmed.", null) { Code = error.Code };
+        else if (error is ServerError && result.Response?.StatusCode is { } status &&
+            (int)status is (< 200 or >= 300) && error.Message == result.Raw)
+            error = new ServerError(error.Code ?? (int)status, $"Invalid OKX error response (HTTP {(int)status}).");
+
+        if (error != result.Error || raw != result.Raw)
+            result = new(result.Request, result.Response, result.Data, raw, error);
+
         // Travel Rule deposits stay silent. Public endpoints can also be signed, so use the same
         // allowlist everywhere else. A transport response does not confirm an order or a transfer.
         if (uri.AbsolutePath.IndexOf("/api/v5/asset/travel-rule/", StringComparison.Ordinal) >= 0)
@@ -58,7 +71,7 @@ public abstract class OkxBaseRestClient : RestApiClient
     /// <inheritdoc />
     protected override Error ParseErrorResponse(JToken message)
     {
-        if (message is not JObject envelope || !OkxResponseCode.TryRead(envelope["code"], out var code))
+        if (message is not JObject envelope || !OkxResponseCode.TryRead(envelope["code"], out var code) || code == 0)
             return new ServerError("Invalid OKX error response.");
 
         return CreateServerError(code, envelope["msg"]?.Type == JTokenType.String ? (string?)envelope["msg"] : null, null);
@@ -80,12 +93,13 @@ public abstract class OkxBaseRestClient : RestApiClient
             return null;
 
         if (code != 0)
-            return CreateServerError(code, envelope["msg"]?.Type == JTokenType.String ? (string?)envelope["msg"] : null, null, message.ToString());
+            return CreateServerError(code, envelope["msg"]?.Type == JTokenType.String ? (string?)envelope["msg"] : null, null);
 
         var item = envelope["data"] is JArray data ? data.First as JObject : envelope["data"] as JObject;
         if (item?["sMsg"]?.Type == JTokenType.String && OkxResponseCode.TryRead(item["sCode"], out var itemCode)
             && itemCode != 0 && !string.IsNullOrWhiteSpace((string?)item["sMsg"]))
-            return CreateServerError(itemCode, (string?)item["sMsg"], item["subCode"]?.ToString());
+            return CreateServerError(itemCode, (string?)item["sMsg"],
+                item["subCode"]?.Type == JTokenType.String ? (string?)item["subCode"] : null);
 
         return null;
     }
@@ -175,7 +189,7 @@ public abstract class OkxBaseRestClient : RestApiClient
             if (result.Data is null) return new RestCallResult<List<T>>(result.Request, result.Response, result.Raw ?? "", result.Error);
             if (result.Data.ErrorCode != 0)
             {
-                var error = CreateServerError(result.Data.ErrorCode, result.Data.ErrorMessage, null, result.Raw);
+                var error = CreateServerError(result.Data.ErrorCode, result.Data.ErrorMessage, null);
                 // Aggregate order codes do not replace the individual accepted/rejected outcomes.
                 if (result.Data.ErrorCode is 1 or 2 && typeof(OkxRestApiErrorBase).IsAssignableFrom(typeof(T))
                     && result.Data.Data is { Count: > 0 })
@@ -211,7 +225,7 @@ public abstract class OkxBaseRestClient : RestApiClient
             if (!result.Success) return new RestCallResult<OkxPaginatedResult<T>>(result.Request, result.Response, result.Raw ?? "", result.Error);
             if (result.Data is null) return new RestCallResult<OkxPaginatedResult<T>>(result.Request, result.Response, result.Raw ?? "", result.Error);
             if (result.Data.ErrorCode != 0)
-                return new RestCallResult<OkxPaginatedResult<T>>(result.Request, result.Response, result.Raw ?? "", CreateServerError(result.Data.ErrorCode, result.Data.ErrorMessage, null, result.Raw));
+                return new RestCallResult<OkxPaginatedResult<T>>(result.Request, result.Response, result.Raw ?? "", CreateServerError(result.Data.ErrorCode, result.Data.ErrorMessage, null));
 
             var page = new OkxPaginatedResult<T>
             {
@@ -250,9 +264,9 @@ public abstract class OkxBaseRestClient : RestApiClient
             var item = result.Data.Data?.FirstOrDefault();
             if (result.Data.ErrorCode is 0 or 1 && item is OkxRestApiErrorBase data
                 && int.TryParse(data.ErrorCode, out var itemCode) && itemCode != 0)
-                return new RestCallResult<T>(result.Request, result.Response, item, result.Raw ?? "", CreateServerError(itemCode, data.ErrorMessage, data.SubCode, result.Raw));
+                return new RestCallResult<T>(result.Request, result.Response, item, result.Raw ?? "", CreateServerError(itemCode, data.ErrorMessage, data.SubCode));
             if (result.Data.ErrorCode != 0)
-                return new RestCallResult<T>(result.Request, result.Response, result.Raw ?? "", CreateServerError(result.Data.ErrorCode, result.Data.ErrorMessage, null, result.Raw));
+                return new RestCallResult<T>(result.Request, result.Response, result.Raw ?? "", CreateServerError(result.Data.ErrorCode, result.Data.ErrorMessage, null));
 
             // Return Success
             return new RestCallResult<T>(result.Request, result.Response, item!, result.Raw ?? "", result.Error);
@@ -286,7 +300,7 @@ public abstract class OkxBaseRestClient : RestApiClient
             if (!result.Success) return new RestCallResult<T>(result.Request, result.Response, result.Raw ?? "", result.Error);
             if (result.Data is null) return new RestCallResult<T>(result.Request, result.Response, result.Raw ?? "", result.Error);
             if (result.Data.ErrorCode != 0)
-                return new RestCallResult<T>(result.Request, result.Response, result.Raw ?? "", CreateServerError(result.Data.ErrorCode, result.Data.ErrorMessage, null, result.Raw));
+                return new RestCallResult<T>(result.Request, result.Response, result.Raw ?? "", CreateServerError(result.Data.ErrorCode, result.Data.ErrorMessage, null));
 
             // Return Success
             return new RestCallResult<T>(result.Request, result.Response, result.Data.Data!, result.Raw ?? "", result.Error);
@@ -319,7 +333,7 @@ public abstract class OkxBaseRestClient : RestApiClient
             if (!result.Success) return new RestCallResult<T>(result.Request, result.Response, result.Raw ?? "", result.Error);
             if (result.Data is null) return new RestCallResult<T>(result.Request, result.Response, result.Raw ?? "", result.Error);
             if (result.Data.ErrorCode != 0)
-                return new RestCallResult<T>(result.Request, result.Response, result.Raw ?? "", CreateServerError(result.Data.ErrorCode, result.Data.ErrorMessage, null, result.Raw));
+                return new RestCallResult<T>(result.Request, result.Response, result.Raw ?? "", CreateServerError(result.Data.ErrorCode, result.Data.ErrorMessage, null));
 
             // Return Success
             return new RestCallResult<T>(result.Request, result.Response, result.Data.Data!, result.Raw ?? "", result.Error);
@@ -333,10 +347,9 @@ public abstract class OkxBaseRestClient : RestApiClient
 
     }
 
-    private static ServerError CreateServerError(int code, string? errorMessage, string? subCode, string? rawResponse = null)
+    private static ServerError CreateServerError(int code, string? errorMessage, string? subCode)
     {
-        var message = string.IsNullOrWhiteSpace(errorMessage)
-            ? (string.IsNullOrWhiteSpace(rawResponse) ? $"OKX error {code}" : rawResponse!) : errorMessage!;
+        var message = string.IsNullOrWhiteSpace(errorMessage) ? $"OKX error {code}" : errorMessage!;
         if (!string.IsNullOrWhiteSpace(subCode))
             message = $"{message} (subCode: {subCode})";
 

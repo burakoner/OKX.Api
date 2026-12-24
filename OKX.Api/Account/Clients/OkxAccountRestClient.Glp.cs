@@ -67,8 +67,7 @@ public partial class OkxAccountRestClient
 
         var result = await SendRawRequestAsync<JToken>(GetUri("api/v5/users/glp-c/enroll-instruments"), HttpMethod.Post, ct,
             signed: true, bodyParameters: new() { ["instsToEnroll"] = items }).ConfigureAwait(false);
-        // ApiSharp also supplies raw bodies for non-2xx responses when RawResponse is off.
-        var raw = Options.RawResponse ? result.Raw ?? "" : "";
+        var raw = result.Raw ?? "";
         if (!result.Success)
             return new(result.Request, result.Response, (result.Error as GlpCEnrollmentError)?.Outcomes, raw, result.Error);
 
@@ -133,9 +132,6 @@ public partial class OkxAccountRestClient
         if (message is not JObject envelope || envelope["data"] is not JObject data ||
             (data["enrolledInsts"] is not JArray && data["failedInsts"] is not JArray))
             return error;
-        if (error.Code is int code && code != 0 && OkxResponseCode.TryRead(envelope["code"], out var reported)
-            && code == reported && (envelope["msg"] is not JValue { Value: string msg } || string.IsNullOrWhiteSpace(msg)))
-            error.Message = $"OKX error {code}";
         return new GlpCEnrollmentError(error, ReadEnrollment(data, null, out bool _));
     }
 

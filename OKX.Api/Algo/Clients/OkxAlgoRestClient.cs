@@ -284,7 +284,7 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         {
             _readingCancellation.Value = false;
         }
-        var raw = Options.RawResponse ? result.Raw ?? "" : "";
+        var raw = result.Raw ?? "";
         if (!result.Success) return new(result.Request, result.Response, raw, result.Error);
         var (items, error) = OkxTradeAcknowledgements.Read<OkxAlgoCancelOrderResponse>(
             result.Data, payload.Count, single: payload.Count == 1, socket: false);

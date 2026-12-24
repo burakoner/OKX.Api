@@ -115,9 +115,17 @@ api.SetApiCredentials("YOUR-API-KEY", "YOUR-API-SECRET", "YOUR-API-PASSPHRASE");
 
 The REST client no longer forwards raw ApiSharp logs. For public and private calls, including `SignPublicRequests`, the configured logger receives only the client type, HTTP method, status, elapsed time and numeric error code when available. The summary is Debug for a normal SDK result and Warning for an SDK error. It describes transport and parsing, **not order acceptance**. Check the returned result and any per-item outcomes. [Travel Rule deposit calls](../reference/funding.md#travel-rule-deposits) emit no summary.
 
-This does not sanitize returned objects, application logs, external HTTP tracing or WebSocket logs. Never log complete call results: request headers can include the API key, passphrase and signature. Bodies, raw responses, error messages and exceptions may also contain private data. Disabling `RawResponse` alone is not sufficient.
+Never log complete call results or error objects. Request headers can include the API key, passphrase and signature. URLs, request bodies, parsed data, server messages and exceptions may contain private data. The client cannot control application logs, external HTTP tracing or WebSocket logs. See [OWASP's guidance on data to exclude](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude).
 
 If earlier builds ran with verbose logging, check retained logs and downstream collectors under restricted access. If credentials were exposed, [revoke and replace the affected key](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html) and follow your incident response process. Updating the client does not clean up old logs.
+
+### REST error bodies
+
+`OkxRestApiOptions.RawResponse` defaults to `false`. For REST results with a `Raw` property, this suppresses the response body there on HTTP failures as well as successes. Set it to `true` only when you need the original response for controlled diagnostics. This option does not remove request metadata or parsed results.
+
+With either setting, the client no longer uses the full response as a substitute for a missing error message. Invalid JSON and model mismatches return a generic `DeserializeError` without parser input in `Error.Data`; non-JSON HTTP failures use the HTTP status instead of the body. This changes diagnostics for callers that parsed exception text. Use HTTP status, [OKX error codes](https://www.okx.com/docs-v5/en/#error-code-rest-api) and documented item results instead.
+
+Actual OKX messages (`msg`, `sMsg`) and string `subCode` values can still be returned, including a sub-code in `Error.Data`. Treat them as untrusted and potentially sensitive. A failed call can still have [partial order results](../reference/trade.md#order-acknowledgements-and-partial-failure); reconcile before resubmission. Earlier versions could return response content in `Raw`, `Error.Message` or `Error.Data` even with raw responses disabled. Check whether your application stored those fields.
 
 ## Security Notes
 
