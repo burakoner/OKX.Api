@@ -151,9 +151,9 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         if (algoOrderType != OkxAlgoOrderType.TWAP && (priceVariance.HasValue || priceSpread.HasValue || timeInterval.HasValue))
             throw new ArgumentException("Price variance, spread and time interval require a TWAP order.", nameof(algoOrderType));
 
-        var attachedAlgoOrderList = attachedAlgoOrders?.ToList();
-        var advancedChaseParameterList = advancedChaseParameters?.ToList();
-        var smartIcebergTriggerParameterList = smartIcebergTriggerParameters?.ToList();
+        var attachedAlgoOrderList = CaptureRows(attachedAlgoOrders, row => row with { }, nameof(attachedAlgoOrders));
+        var advancedChaseParameterList = CaptureRows(advancedChaseParameters, row => row with { }, nameof(advancedChaseParameters));
+        var smartIcebergTriggerParameterList = CaptureRows(smartIcebergTriggerParameters, row => row with { }, nameof(smartIcebergTriggerParameters));
 
         ValidateStandaloneChaseParameters(algoOrderType, chaseType, chaseValue, maxChaseType, maxChaseValue);
         ValidateAdvancedChaseParameters(
@@ -386,8 +386,8 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         OkxOrderInput.RequireTarget(algoOrderId, algoClientOrderId);
         if (newSize.HasValue) OkxOrderInput.RequirePositive(newSize.Value, nameof(newSize));
 
-        var attachedAlgoOrderList = attachedAlgoOrders?.ToList();
-        var advancedChaseParameterList = advancedChaseParameters?.ToList();
+        var attachedAlgoOrderList = CaptureRows(attachedAlgoOrders, row => row with { }, nameof(attachedAlgoOrders));
+        var advancedChaseParameterList = CaptureRows(advancedChaseParameters, row => row with { }, nameof(advancedChaseParameters));
         ValidateAdvancedChaseAmendParameters(attachedAlgoOrderList, advancedChaseParameterList);
         if (newSize is null && newTakeProfitTriggerPriceType is null && newTakeProfitTriggerPrice is null
             && newTakeProfitOrderPrice is null && newStopLossTriggerPriceType is null && newStopLossTriggerPrice is null
@@ -593,6 +593,12 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.Add("timeInterval", timeInterval.Value.ToOkxString());
     }
 
+    // The iterator can reuse a row on MoveNext. Validate and sign the same per-yield copies.
+    private static List<T>? CaptureRows<T>(IEnumerable<T>? rows, Func<T, T> copy, string parameterName) where T : class
+        => rows?.Select(row => row is null
+            ? throw new ArgumentException("Algo parameters cannot contain null items.", parameterName)
+            : copy(row)).ToList();
+
     private static void ValidateStandaloneChaseParameters(
         OkxAlgoOrderType algoOrderType,
         OkxAlgoChaseType? chaseType,
@@ -636,8 +642,6 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 
         foreach (var parameters in advancedChaseParameters)
         {
-            if (parameters is null)
-                throw new ArgumentException("Advanced chase parameters cannot contain null items.", nameof(advancedChaseParameters));
             if (parameters.ChaseType.HasValue && parameters.ChaseType.Value.IsNotIn(OkxAlgoChaseType.Distance, OkxAlgoChaseType.Ratio))
                 throw new ArgumentOutOfRangeException(nameof(advancedChaseParameters), "Unsupported chase type.");
             if (parameters.ChaseValue.HasValue && parameters.ChaseValue.Value < 0)
@@ -662,8 +666,6 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 
         foreach (var parameters in advancedChaseParameters)
         {
-            if (parameters is null)
-                throw new ArgumentException("Advanced chase amendment parameters cannot contain null items.", nameof(advancedChaseParameters));
             if (!parameters.NewChaseValue.HasValue && !parameters.NewMaximumChaseValue.HasValue)
                 throw new ArgumentException("At least one chase value must be supplied for amendment.", nameof(advancedChaseParameters));
             if (parameters.NewChaseValue.HasValue && parameters.NewChaseValue.Value < 0)
@@ -703,8 +705,6 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 
         foreach (var parameters in triggerParameters)
         {
-            if (parameters is null)
-                throw new ArgumentException("Smart iceberg trigger parameters cannot contain null items.", nameof(triggerParameters));
             if (parameters.TriggerAction != OkxAlgoSmartIcebergTriggerAction.Start)
                 throw new ArgumentOutOfRangeException(nameof(triggerParameters), "The current smart iceberg contract supports the start action only.");
             if (parameters.TriggerStrategy.IsNotIn(

@@ -109,6 +109,8 @@ var twap = await api.Algo.PlaceTwapOrderAsync(
 
 ## Place and amend acknowledgements
 
+Pass attached orders and trigger-to-chase settings directly to `PlaceOrderAsync` or `AmendOrderAsync`. The client reads each sequence once and copies each row before advancing the iterator. The same applies to Smart Iceberg start triggers on placement. Validation and signing use those copies. Null rows are rejected before sending. If an iterator reuses a mutable object, calling `ToList()` on it yourself before passing it to the client can already lose earlier values.
+
 Supply a positive size or, for eligible conditional/OCO full-close market TP/SL orders, `closeFraction: 1m` without size. Explicit net position side requires `reduceOnly: true` for full close. OKX checks product and account eligibility. Amend needs an instrument, a positive exchange ID or nonblank client ID, and a change. `algoId` is sent as a string. `newSize` must be positive when provided; zero TP/SL deletion and market price `-1` are not sizes.
 
 [Place](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-place-algo-order) and [Amend](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-amend-algo-order) require zero `code`, exactly one row with zero `sCode` and a nonblank, nonzero string `algoId`. Placement preserves the exchange ID as text even outside the Int64 range. The expected client field is `algoClOrdId`, not deprecated `clOrdId`. Amend gives `algoId` priority over `algoClOrdId` and checks `reqId` independently when supplied.

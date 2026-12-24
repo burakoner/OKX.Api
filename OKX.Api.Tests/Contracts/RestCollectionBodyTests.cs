@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Newtonsoft.Json.Linq;
 using OKX.Api.Account;
+using OKX.Api.Algo;
 using OKX.Api.Block;
 using OKX.Api.Dca;
 using OKX.Api.Financial;
@@ -62,6 +63,117 @@ public class RestCollectionBodyTests
             default: await api.Account.SetCollateralAssetsAsync(OkxAccountCollateralAssetsMode.Custom, true, currencies); break;
         }
         Assert.Equal(new[] { "ETH", "BTC" }, SignedBody(server, path)[field]!.Values<string>());
+    }
+
+    // The producer is free to reuse or clear its row as soon as the consumer advances.
+    private static IEnumerable<T> MutateAfterYield<T>(T row, Action<T> mutate)
+    {
+        yield return row;
+        mutate(row);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Algo_AttachedStopKeepsYieldedPrice(bool amend)
+    {
+        using var server = new LocalOkxRestServer(new());
+        var algo = Client(server).Algo;
+        if (amend)
+            await algo.AmendOrderAsync(Btc, 101, newTriggerPrice: 101, attachedAlgoOrders: MutateAfterYield(
+                new OkxAlgoAttachedAlgoAmendRequest { NewStopLossTriggerPrice = "90", NewStopLossOrderPrice = "-1" },
+                leg => leg.NewStopLossTriggerPrice = "60"));
+        else
+            await algo.PlaceOrderAsync(Btc, OkxTradeMode.Cross, OkxTradeOrderSide.Buy, OkxAlgoOrderType.Trigger,
+                size: 2, triggerPrice: 100, orderPrice: -1, attachedAlgoOrders: MutateAfterYield(
+                    new OkxAlgoAttachedAlgoPlaceRequest { StopLossTriggerPrice = "90", StopLossOrderPrice = "-1" },
+                    leg => leg.StopLossTriggerPrice = "60"));
+
+        var body = SignedBody(server, amend ? "trade/amend-algos" : "trade/order-algo");
+        var stop = Assert.Single(body["attachAlgoOrds"]!);
+        Assert.Equal("90", (string?)stop[amend ? "newSlTriggerPx" : "slTriggerPx"]);
+        Assert.Equal("-1", (string?)stop[amend ? "newSlOrdPx" : "slOrdPx"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Algo_TriggerChaseKeepsYieldedDistance(bool amend)
+    {
+        using var server = new LocalOkxRestServer(new());
+        var algo = Client(server).Algo;
+        if (amend)
+            await algo.AmendOrderAsync(Btc, 101, advancedChaseParameters: MutateAfterYield(
+                new OkxAlgoAdvancedChaseAmendParameters { NewChaseValue = 2.5m }, row => row.NewChaseValue = 10));
+        else
+            await algo.PlaceOrderAsync(Btc, OkxTradeMode.Cross, OkxTradeOrderSide.Buy, OkxAlgoOrderType.Trigger,
+                size: 2, triggerPrice: 100, triggerOrderType: OkxAlgoTriggerOrderType.Chase,
+                advancedChaseParameters: MutateAfterYield(
+                    new OkxAlgoAdvancedChaseParameters { ChaseType = OkxAlgoChaseType.Distance, ChaseValue = 2.5m },
+                    row => row.ChaseValue = 10));
+
+        var body = SignedBody(server, amend ? "trade/amend-algos" : "trade/order-algo");
+        var chase = Assert.Single(body["advChaseParams"]!);
+        Assert.Equal("2.5", (string?)chase[amend ? "newChaseVal" : "chaseVal"]);
+    }
+
+    [Fact]
+    public async Task Algo_OneShotProtectionKeepsDistinctRowsWhenProducerReusesOneObject()
+    {
+        using var server = new LocalOkxRestServer(new());
+        var reads = 0;
+        IEnumerable<OkxAlgoAttachedAlgoPlaceRequest> Protection()
+        {
+            Assert.Equal(1, ++reads);
+            var row = new OkxAlgoAttachedAlgoPlaceRequest { TakeProfitTriggerPrice = "110", TakeProfitOrderPrice = "-1" };
+            yield return row;
+            row.TakeProfitTriggerPrice = row.TakeProfitOrderPrice = null;
+            row.StopLossTriggerPrice = "90";
+            row.StopLossOrderPrice = "-1";
+            yield return row;
+        }
+
+        await Client(server).Algo.PlaceOrderAsync(Btc, OkxTradeMode.Cross, OkxTradeOrderSide.Buy,
+            OkxAlgoOrderType.Trigger, size: 2, triggerPrice: 100, orderPrice: -1, attachedAlgoOrders: Protection());
+        var legs = Assert.IsType<JArray>(SignedBody(server, "trade/order-algo")["attachAlgoOrds"]);
+        Assert.Equal(2, legs.Count);
+        Assert.Equal("110", (string?)legs[0]["tpTriggerPx"]);
+        Assert.Null(legs[0]["slTriggerPx"]);
+        Assert.Equal("90", (string?)legs[1]["slTriggerPx"]);
+        Assert.Null(legs[1]["tpTriggerPx"]);
+    }
+
+    [Fact]
+    public async Task Algo_RejectsNullAttachmentsAndInvalidYieldedValuesBeforeSending()
+    {
+        using var server = new LocalOkxRestServer(new());
+        var algo = Client(server).Algo;
+        await Assert.ThrowsAsync<ArgumentException>(() => algo.PlaceOrderAsync(Btc, OkxTradeMode.Cross,
+            OkxTradeOrderSide.Buy, OkxAlgoOrderType.Trigger, size: 2, triggerPrice: 100, orderPrice: -1,
+            attachedAlgoOrders: [null!]));
+        await Assert.ThrowsAsync<ArgumentException>(() => algo.AmendOrderAsync(Btc, 101, attachedAlgoOrders: [null!]));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => algo.AmendOrderAsync(Btc, 101,
+            advancedChaseParameters: MutateAfterYield(
+                new OkxAlgoAdvancedChaseAmendParameters { NewChaseValue = -1 }, row => row.NewChaseValue = 2)));
+        Assert.Empty(server.Requests);
+    }
+
+    [Fact]
+    public async Task Algo_SmartIcebergKeepsYieldedTrigger()
+    {
+        using var server = new LocalOkxRestServer(new());
+        var trigger = new OkxAlgoSmartIcebergTriggerParameters
+        {
+            TriggerAction = OkxAlgoSmartIcebergTriggerAction.Start,
+            TriggerStrategy = OkxAlgoSmartIcebergTriggerStrategy.Price,
+            TriggerPrice = 100
+        };
+        await Client(server).Algo.PlaceOrderAsync(Btc, OkxTradeMode.Cross, OkxTradeOrderSide.Buy, OkxAlgoOrderType.SmartIceberg,
+            size: 100, sizeLimit: 5, limitOrderNumber: 20, aggressiveness: OkxAlgoSmartIcebergAggressiveness.Mid,
+            smartIcebergTriggerParameters: MutateAfterYield(trigger, row => row.TriggerPrice = 80));
+
+        var item = Assert.Single(SignedBody(server, "trade/order-algo")["triggerParams"]!);
+        Assert.Equal("100", (string?)item["triggerPx"]);
     }
 
     [Theory]
