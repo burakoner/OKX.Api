@@ -4,7 +4,8 @@ namespace OKX.Api.Trade;
 // other endpoints that also use "data" (including legitimate empty lists).
 internal static class OkxTradeAcknowledgements
 {
-    internal static (List<T>? Items, ServerError? Error) Read<T>(JToken? response, int expected, bool single, bool socket)
+    internal static (List<T>? Items, ServerError? Error) Read<T>(JToken? response, int expected, bool single, bool socket,
+        OkxTradeOrderTarget[]? targets = null)
         where T : OkxRestApiErrorBase
     {
         var envelope = response as JObject;
@@ -62,9 +63,15 @@ internal static class OkxTradeAcknowledgements
                     complete = false;
         }
 
-        if (!complete)
+        // Check original tokens before relying on any coerced DTO identifiers.
+        var mismatch = complete && targets != null
+            && !MatchTargets(targets, rows!, typeof(T) == typeof(OkxTradeOrderPlaceResponse));
+
+        if (!complete || mismatch)
         {
-            const string warning = "Incomplete OKX order acknowledgement. Reconcile orders before retrying.";
+            var warning = mismatch
+                ? "OKX acknowledgement IDs do not match the submitted orders. Reconcile orders before retrying."
+                : "Incomplete OKX order acknowledgement. Reconcile orders before retrying.";
             error = error is null ? new ServerError(warning) : new ServerError(code, $"{error.Message} {warning}");
         }
         else if (single && (code == 1 || !socket && code == 0)
@@ -82,6 +89,46 @@ internal static class OkxTradeAcknowledgements
         // must avoid choosing a single reply out of several inconsistent rows.
         var scalar = single && typeof(T) != typeof(OkxAlgoCancelOrderResponse);
         return (items.Count == 0 || scalar && rows?.Count != 1 ? null : items, error);
+    }
+
+    private static bool MatchTargets(OkxTradeOrderTarget[] targets, JArray rows, bool placement)
+    {
+        if (targets.Length != rows.Count || targets.Length > 20) return false;
+        if (targets.Length == 1) return targets[0].Matches(rows[0]);
+
+        // Reserve named placements so an unnamed order cannot absorb a duplicate echo.
+        if (placement)
+        {
+            var named = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var target in targets)
+                if (target.ClientId is { Length: > 0 } id) named.Add(id);
+            if (named.Count == 0) return true;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var row in rows)
+                if (row["clOrdId"] is JValue { Value: string id } && named.Contains(id) && !seen.Add(id))
+                    return false;
+        }
+
+        // A rejection with no ID might fit several targets. Reassign earlier matches
+        // when necessary so a less specific row cannot take the only valid match.
+        var assigned = new int[rows.Count];
+        var visited = new int[rows.Count];
+        bool Assign(int target, int attempt)
+        {
+            for (var i = 0; i < rows.Count; i++)
+            {
+                if (visited[i] == attempt || !targets[target].Matches(rows[i])) continue;
+                visited[i] = attempt;
+                if (assigned[i] != 0 && !Assign(assigned[i] - 1, attempt)) continue;
+                assigned[i] = target + 1;
+                return true;
+            }
+            return false;
+        }
+
+        for (var i = 0; i < targets.Length; i++)
+            if (!Assign(i, i + 1)) return false;
+        return true;
     }
 
     private static bool HasOrderId<T>(JObject row)

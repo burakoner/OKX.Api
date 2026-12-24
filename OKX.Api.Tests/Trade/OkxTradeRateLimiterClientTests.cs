@@ -10,7 +10,7 @@ namespace OKX.Api.Tests.Trade;
 
 public class OkxTradeRateLimiterClientTests
 {
-    private const string Ack = "{\"code\":\"0\",\"msg\":\"\",\"data\":[{\"ordId\":\"590909145319051111\",\"clOrdId\":\"\",\"ts\":\"1695190491421\",\"sCode\":\"0\",\"sMsg\":\"\"}]}";
+    private const string Ack = "{\"code\":\"0\",\"msg\":\"\",\"data\":[{\"ordId\":\"1\",\"clOrdId\":\"\",\"ts\":\"1695190491421\",\"sCode\":\"0\",\"sMsg\":\"\"}]}";
 
     [Theory]
     [InlineData(false)]
@@ -60,8 +60,8 @@ public class OkxTradeRateLimiterClientTests
         using var socket = new RecordingSocketClient(limiter);
         if (amend)
         {
-            Assert.True((await rest.Trade.AmendOrdersAsync([Amend(), Amend()])).Success);
-            Assert.True((await socket.Trade.AmendOrdersAsync([Amend(), Amend()], 1790841600123)).Success);
+            Assert.True((await rest.Trade.AmendOrdersAsync([Amend(), Amend() with { OrderId = 2 }])).Success);
+            Assert.True((await socket.Trade.AmendOrdersAsync([Amend(), Amend() with { OrderId = 2 }], 1790841600123)).Success);
             Assert.IsType<ClientRateLimitError>((await rest.Trade.AmendOrdersAsync([Amend(), Amend()])).Error);
             Assert.IsType<ClientRateLimitError>((await socket.Trade.AmendOrdersAsync([Amend(), Amend()])).Error);
         }

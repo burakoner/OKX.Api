@@ -257,9 +257,9 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
         return result;
     }
 
-    private static CallResult<T> OrderReply<T, TItem>(JToken data, bool single, int count) where TItem : OkxRestApiErrorBase
+    private static CallResult<T> OrderReply<T, TItem>(JToken data, bool single, OkxTradeOrderTarget[] targets) where TItem : OkxRestApiErrorBase
     {
-        var (items, error) = OkxTradeAcknowledgements.Read<TItem>(data, single ? 1 : count, single, socket: true);
+        var (items, error) = OkxTradeAcknowledgements.Read<TItem>(data, single ? 1 : targets.Length, single, socket: true, targets);
         object? outcome = single ? items?.SingleOrDefault() : items;
         var result = outcome is T typed ? typed : default!;
         return error is null ? new CallResult<T>(result, data.ToString()) : new CallResult<T>(error, data.ToString()).As(result);
@@ -299,19 +299,19 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
             if (placeOrderRequest || placeBatchOrdersRequest)
             {
                 callResult = OrderReply<T, OkxTradeOrderPlaceResponse>(data, placeOrderRequest,
-                    ((OkxSocketRequest<OkxTradeOrderPlaceRequest>)request).Arguments.Count);
+                    ((OkxSocketRequest<OkxTradeOrderPlaceRequest>)request).Arguments.Select(OkxTradeOrderTarget.From).ToArray());
                 return true;
             }
             if (amendOrderRequest || amendBatchOrdersRequest)
             {
                 callResult = OrderReply<T, OkxTradeOrderAmend>(data, amendOrderRequest,
-                    ((OkxSocketRequest<OkxTradeOrderAmendRequest>)request).Arguments.Count);
+                    ((OkxSocketRequest<OkxTradeOrderAmendRequest>)request).Arguments.Select(OkxTradeOrderTarget.From).ToArray());
                 return true;
             }
             if (cancelOrderRequest || cancelBatchOrdersRequest)
             {
                 callResult = OrderReply<T, OkxTradeOrderCancel>(data, cancelOrderRequest,
-                    ((OkxSocketRequest<OkxTradeOrderCancelRequest>)request).Arguments.Count);
+                    ((OkxSocketRequest<OkxTradeOrderCancelRequest>)request).Arguments.Select(OkxTradeOrderTarget.From).ToArray());
                 return true;
             }
 

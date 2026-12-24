@@ -21,19 +21,19 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     }
 
     private async Task<RestCallResult<List<T>>> ReadOrdersAsync<T>(string endpoint, ParameterCollection parameters,
-        CancellationToken ct, int? batchSize = null) where T : OkxRestApiErrorBase
+        CancellationToken ct, OkxTradeOrderTarget[] targets, bool single = false) where T : OkxRestApiErrorBase
     {
         var result = await SendRawRequestAsync<JToken>(GetUri(endpoint), HttpMethod.Post, ct, signed: true,
             bodyParameters: parameters).ConfigureAwait(false);
         if (!result.Success) return new(result.Request, result.Response, result.Raw ?? "", result.Error);
-        var (items, error) = OkxTradeAcknowledgements.Read<T>(result.Data, batchSize ?? 1, batchSize is null, socket: false);
+        var (items, error) = OkxTradeAcknowledgements.Read<T>(result.Data, targets.Length, single, socket: false, targets);
         return new(result.Request, result.Response, items!, result.Raw ?? "", error);
     }
 
     private async Task<RestCallResult<T>> ReadOrderAsync<T>(string endpoint, ParameterCollection parameters,
-        CancellationToken ct) where T : OkxRestApiErrorBase
+        CancellationToken ct, OkxTradeOrderTarget target) where T : OkxRestApiErrorBase
     {
-        var result = await ReadOrdersAsync<T>(endpoint, parameters, ct).ConfigureAwait(false);
+        var result = await ReadOrdersAsync<T>(endpoint, parameters, ct, [target], single: true).ConfigureAwait(false);
         return result.As(result.Data?.SingleOrDefault()!);
     }
 
@@ -139,7 +139,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("attachAlgoOrds", PrepareAttachments(attachedAlgoOrders));
 
         return SendTradeOneAsync<OkxTradeOrderPlaceResponse>("api/v5/trade/order", parameters,
-            [PlaceRateLimitOrder(instrumentId, orderType)], OkxTradeRateLimitOperation.Place, ct);
+            [PlaceRateLimitOrder(instrumentId, orderType)], OkxTradeRateLimitOperation.Place, ct, new(null, clientOrderId));
     }
 
     /// <summary>
@@ -173,7 +173,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         }));
 
         return SendTradeOneAsync<OkxTradeOrderPlaceResponse>("api/v5/trade/order", parameters,
-            [PlaceRateLimitOrder(payload.InstrumentId, payload.OrderType)], OkxTradeRateLimitOperation.Place, ct);
+            [PlaceRateLimitOrder(payload.InstrumentId, payload.OrderType)], OkxTradeRateLimitOperation.Place, ct, OkxTradeOrderTarget.From(payload));
     }
 
     /// <summary>
@@ -208,7 +208,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         var parameters = new ParameterCollection();
         parameters.SetBody(payload);
 
-        return SendTradeListAsync<OkxTradeOrderPlaceResponse>("api/v5/trade/batch-orders", parameters, payload.Count,
+        return SendTradeListAsync<OkxTradeOrderPlaceResponse>("api/v5/trade/batch-orders", parameters, payload.Select(OkxTradeOrderTarget.From).ToArray(),
             payload.Select(order => PlaceRateLimitOrder(order.InstrumentId, order.OrderType)), OkxTradeRateLimitOperation.Place, ct);
     }
 
@@ -230,7 +230,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("ordId", orderId?.ToOkxString());
         parameters.AddOptional("clOrdId", clientOrderId);
 
-        return ReadOrderAsync<OkxTradeOrderCancel>("api/v5/trade/cancel-order", parameters, ct);
+        return ReadOrderAsync<OkxTradeOrderCancel>("api/v5/trade/cancel-order", parameters, ct, new(orderId, clientOrderId));
     }
 
     /// <summary>
@@ -256,7 +256,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         var parameters = new ParameterCollection();
         parameters.SetBody(payload);
 
-        return ReadOrdersAsync<OkxTradeOrderCancel>("api/v5/trade/cancel-batch-orders", parameters, ct, payload.Count);
+        return ReadOrdersAsync<OkxTradeOrderCancel>("api/v5/trade/cancel-batch-orders", parameters, ct, payload.Select(OkxTradeOrderTarget.From).ToArray());
     }
 
     /// <summary>
@@ -321,7 +321,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("attachAlgoOrds", PrepareAttachments(attachedAlgoOrders));
 
         return SendTradeOneAsync<OkxTradeOrderAmend>("api/v5/trade/amend-order", parameters,
-            [new OkxTradeRateLimitOrder(instrumentId)], OkxTradeRateLimitOperation.Amend, ct);
+            [new OkxTradeRateLimitOrder(instrumentId)], OkxTradeRateLimitOperation.Amend, ct, new(orderId, clientOrderId, requestId));
     }
 
     /// <summary>
@@ -355,7 +355,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.SetBody(payload);
 
 #pragma warning disable CS0618 // instId is still required for REST batch amendment.
-        return SendTradeListAsync<OkxTradeOrderAmend>("api/v5/trade/amend-batch-orders", parameters, payload.Count,
+        return SendTradeListAsync<OkxTradeOrderAmend>("api/v5/trade/amend-batch-orders", parameters, payload.Select(OkxTradeOrderTarget.From).ToArray(),
             payload.Select(order => new OkxTradeRateLimitOrder(order.InstrumentId)), OkxTradeRateLimitOperation.Amend, ct);
 #pragma warning restore CS0618
     }
@@ -378,7 +378,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
             : Task.FromCanceled<RestCallResult<List<T>>>(ct);
 
     private async Task<RestCallResult<T>> SendTradeOneAsync<T>(string endpoint, ParameterCollection parameters,
-        IEnumerable<OkxTradeRateLimitOrder> orders, OkxTradeRateLimitOperation operation, CancellationToken ct) where T : OkxRestApiErrorBase
+        IEnumerable<OkxTradeRateLimitOrder> orders, OkxTradeRateLimitOperation operation, CancellationToken ct, OkxTradeOrderTarget target) where T : OkxRestApiErrorBase
     {
         if (Options.TradeRateLimiter is not null) ct.ThrowIfCancellationRequested();
         IDisposable? reservation = null;
@@ -386,11 +386,11 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         using (reservation)
         {
             if (error is not null) return new RestCallResult<T>(error);
-            return await ReadOrderAsync<T>(endpoint, parameters, ct).ConfigureAwait(false);
+            return await ReadOrderAsync<T>(endpoint, parameters, ct, target).ConfigureAwait(false);
         }
     }
 
-    private async Task<RestCallResult<List<T>>> SendTradeListAsync<T>(string endpoint, ParameterCollection parameters, int batchSize,
+    private async Task<RestCallResult<List<T>>> SendTradeListAsync<T>(string endpoint, ParameterCollection parameters, OkxTradeOrderTarget[] targets,
         IEnumerable<OkxTradeRateLimitOrder> orders, OkxTradeRateLimitOperation operation, CancellationToken ct) where T : OkxRestApiErrorBase
     {
         if (Options.TradeRateLimiter is not null) ct.ThrowIfCancellationRequested();
@@ -399,7 +399,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         using (reservation)
         {
             if (error is not null) return new RestCallResult<List<T>>(error);
-            return await ReadOrdersAsync<T>(endpoint, parameters, ct, batchSize).ConfigureAwait(false);
+            return await ReadOrdersAsync<T>(endpoint, parameters, ct, targets).ConfigureAwait(false);
         }
     }
 
