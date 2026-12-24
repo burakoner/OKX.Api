@@ -117,6 +117,14 @@ var orders2 = await api.Trade.GetOpenOrdersAsync(new OkxTradeOpenOrdersRequest
 
 Both styles are supported. The typed request form is usually easier to maintain when a method takes many optional filters.
 
+## REST collection inputs
+
+Pass a finite sequence for each request. A single-use iterator is supported for Grid and DCA triggers, recurring buys and price ranges, Signal Bot instruments and cancellations, Easy Convert and both one-click repayments, simulated positions and assets, collateral currencies, On-chain Earn investments, and RFQ/quote legs, allocations and batch cancellations.
+
+These methods capture the values once before the SDK serializes and signs the request. Array order is preserved. Omit an optional array with `null`; an explicitly supplied empty array is not the same as omission. Required arrays cannot be empty. Invalid inputs can throw before sending; oversized lists are never split or truncated automatically.
+
+Do not mutate inputs while a call is pending. Collection capture can happen after local throttling, while cancellation IDs and [Trade batch inputs](../reference/trade.md#batch-order-inputs) are captured earlier. Use a fresh source for another call and reconcile uncertain outcomes before retrying.
+
 ## Result Pattern
 
 Calls return `RestCallResult<T>`:

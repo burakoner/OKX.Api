@@ -111,7 +111,7 @@ public class OkxSignalBotRestClient(OkxRestApiClient root) : OkxBaseRestClient(r
         };
         parameters.AddEnum("subOrdType", orderType);
         parameters.AddOptional("includeAll", includeAll);
-        parameters.AddOptional("instIds", instrumentIds);
+        if (instrumentIds != null) parameters.Add("instIds", BodyArray(instrumentIds));
         parameters.AddOptional("ratio", ratio?.ToOkxString());
         parameters.AddOptional("entrySettingParam", entryParamaters);
         parameters.AddOptional("exitSettingParam", exitParamaters);
@@ -120,7 +120,8 @@ public class OkxSignalBotRestClient(OkxRestApiClient root) : OkxBaseRestClient(r
     }
 
     /// <summary>
-    /// A maximum of 10 orders can be stopped per request.
+    /// Stop 1–10 distinct signal bots. Data contains only confirmed IDs, including on
+    /// partial failure. Reconcile any unresolved targets before retrying.
     /// </summary>
     /// <param name="algoIds">Algo ID</param>
     /// <param name="ct">Cancellation Token</param>
@@ -129,13 +130,58 @@ public class OkxSignalBotRestClient(OkxRestApiClient root) : OkxBaseRestClient(r
         IEnumerable<long> algoIds,
         CancellationToken ct = default)
     {
-        var parameters = new ParameterCollection {
-            { "algoId", algoIds.Select(x => new OkxSignalBotAlgoId { Data = x }) },
-        };
+        if (algoIds is null) throw new ArgumentNullException(nameof(algoIds));
+        if (ct.IsCancellationRequested) return new(new CancellationRequestedError());
+        var ids = algoIds.Take(11).ToArray();
+        var pending = new HashSet<long>(ids);
+        if (ids.Length is < 1 or > 10 || pending.Count != ids.Length || ids.Any(id => id <= 0))
+            throw new ArgumentException("Supply 1–10 distinct positive signal bot IDs.", nameof(algoIds));
 
-        var result = await ProcessListRequestAsync<OkxSignalBotAlgoIdResponse>(GetUri("api/v5/tradingBot/signal/stop-order-algo"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
-        if (!result || result.Data is null) return new RestCallResult<List<long>>(result.Request, result.Response, result.Raw ?? "", result.Error);
-        return new RestCallResult<List<long>>(result.Request, result.Response, result.Data.Select(x => x.Data).ToList(), result.Raw ?? "", result.Error);
+        var parameters = new ParameterCollection();
+        parameters.SetBody(ids.Select(id => new { algoId = id.ToOkxString() }).ToArray());
+        var result = await SendCancellationRequestAsync(GetUri("api/v5/tradingBot/signal/stop-order-algo"),
+            parameters, ct).ConfigureAwait(false);
+        if (!result.Success) return new(result.Request, result.Response, result.Raw ?? "", result.Error);
+
+        if (result.Data is not JObject envelope || !OkxResponseCode.TryRead(envelope["code"], out var code))
+            return new(result.Request, result.Response, result.Raw ?? "", new ServerError("Unconfirmed signal bot cancellation."));
+
+        var confirmed = new List<long>();
+        var rows = envelope["data"] as JArray;
+        var complete = rows?.Count == ids.Length;
+        ServerError? error = code == 0 ? null : CreateServerError(code, (envelope["msg"] as JValue)?.Value as string, null);
+        if (code is not (0 or 1 or 2)) return new(result.Request, result.Response, result.Raw ?? "", error);
+        if (rows != null)
+        {
+            foreach (var row in rows)
+            {
+                if (row is not JObject item)
+                {
+                    complete = false;
+                    continue;
+                }
+                var hasStatus = OkxResponseCode.TryRead(item["sCode"], out var status);
+                if (!hasStatus) complete = false;
+                else if (status != 0) error ??= CreateServerError(status, (item["sMsg"] as JValue)?.Value as string, null);
+
+                if (item["algoId"] is not JValue { Value: string text } ||
+                    !long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || text != id.ToOkxString())
+                {
+                    complete = false;
+                    continue;
+                }
+                if (!pending.Remove(id))
+                {
+                    confirmed.Remove(id); // Multiple outcomes for the same target are ambiguous.
+                    complete = false;
+                    continue;
+                }
+                if (hasStatus && status == 0) confirmed.Add(id);
+            }
+        }
+        if (!complete || pending.Count != 0)
+            error ??= new ServerError("Incomplete signal bot cancellation. Reconcile bots before retrying.");
+        return new(result.Request, result.Response, confirmed, result.Raw ?? "", error);
     }
 
     /// <summary>
@@ -207,7 +253,7 @@ public class OkxSignalBotRestClient(OkxRestApiClient root) : OkxBaseRestClient(r
     {
         var parameters = new ParameterCollection {
             { "algoId", algoId.ToOkxString() },
-            { "instIds", InstrumentIds },
+            { "instIds", BodyArray(InstrumentIds) },
             { "includeAll", includeAll },
         };
 

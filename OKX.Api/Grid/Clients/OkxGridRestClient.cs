@@ -103,7 +103,7 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("slTriggerPx", stopLossTriggerPrice?.ToOkxString());
         parameters.AddOptional("algoClOrdId", algoClientOrderId);
         parameters.AddOptional("profitSharingRatio", profitSharingRatio?.ToOkxString());
-        parameters.AddOptional("triggerParams", triggerParameters);
+        if (triggerParameters != null) parameters.Add("triggerParams", BodyArray(triggerParameters, item => item with { }));
 
         // Spot Grid Order
         parameters.AddOptional("quoteSz", quoteSize?.ToOkxString());
@@ -175,7 +175,7 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("tpTriggerPx", takeProfitTriggerPrice?.ToOkxString());
         parameters.AddOptional("tpRatio", takeProfitRatio?.ToOkxString());
         parameters.AddOptional("slRatio", stopLossRatio?.ToOkxString());
-        parameters.AddOptional("triggerParams", triggerParameters);
+        if (triggerParameters != null) parameters.Add("triggerParams", BodyArray(triggerParameters, item => item with { }));
 
         return ProcessOneRequestAsync<OkxGridOrderAmendResponse>(GetUri("api/v5/tradingBot/grid/amend-order-algo"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
     }

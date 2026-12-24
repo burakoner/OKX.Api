@@ -281,7 +281,7 @@ public class OkxTradeSocketClient(OkxWebSocketApiClient root)
         if (requests is null)
             throw new ArgumentNullException(nameof(requests));
 
-        var attachments = new OkxTradeAttachments<OkxTradeOrderPlaceRequestAttachedAlgo>(leg => leg with { });
+        var attachments = new OkxNestedBodyArrays<OkxTradeOrderPlaceRequestAttachedAlgo>(leg => leg with { });
         return OkxTradeBatch.Capture(requests, request =>
         {
             var order = CreateSocketPlaceOrderRequest(request);
@@ -313,7 +313,7 @@ public class OkxTradeSocketClient(OkxWebSocketApiClient root)
         if (requests is null)
             throw new ArgumentNullException(nameof(requests));
 
-        var attachments = new OkxTradeAttachments<OkxTradeOrderAmendRequestAttachedAlgo>(leg => leg with { });
+        var attachments = new OkxNestedBodyArrays<OkxTradeOrderAmendRequestAttachedAlgo>(leg => leg with { });
         return OkxTradeBatch.Capture(requests, request =>
         {
             var order = CreateSocketAmendOrderRequest(request);

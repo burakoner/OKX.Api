@@ -5,8 +5,8 @@
 Reviewed `1dd5dd0..7059447` (5.6.1001 to the 5.6.1224 candidate). **Publication remains on hold.** The findings below were reproduced offline; they are not reports of live incidents.
 
 1. **R1 complete** — [Trade batch inputs](./reference/trade.md#batch-order-inputs). Capture each REST/WS Place and Amend request and its protection before advancing the parent iterator. Copy individual legs on REST single orders and precheck too. This supersedes F1's deferred snapshot timing for batches: protection can be consumed before local rate checks. No change to WS field support.
-2. **R2 next** — Check every enumerable REST body for repeated serialization, starting with Grid place/amend, recurring buy, RFQ creation and both one-click repayments. Verify signed contents, not just signatures.
-3. **R3** — Keep WebSocket login credentials and payloads out of SDK and client logs. Check Trace and error paths.
+2. **R2 complete** — [REST collection inputs](./getting-started/creating-rest-clients.md#rest-collection-inputs). Capture each affected collection once before repeated serialization, including nested RFQ allocations. Verify signed contents, not just signatures.
+3. **R3 next** — Keep WebSocket login credentials and payloads out of SDK and client logs. Check Trace and error paths.
 4. **R4** — Reconcile Trade acknowledgements against known submitted IDs without relying on row order or losing partial outcomes.
 5. **Review checkpoint** — Recheck R1–R4 against current contracts, test evidence and documentation; revise the remaining scope and order.
 6. **R5** — Require complete command-specific outcomes on Spread, Algo and DCA; audit similar mutations without rejecting valid empty query results.
@@ -14,6 +14,10 @@ Reviewed `1dd5dd0..7059447` (5.6.1001 to the 5.6.1224 candidate). **Publication 
 8. **Final review** — Verify compatibility, docs, both targets, offline suite and the final package against the release commit.
 
 R1 evidence: all nine initial regressions failed before the fix. Signed loopback requests and captured WS commands reproduced duplicated instruments, amendment IDs and TP levels. Twelve tests now cover those paths, pre-cancellation, invalid first rows, quota handling and the 20-order boundary. All 408 Trade and 1,086 offline tests passed. Release builds of both library targets, examples and tests passed without warnings. No live orders or publication.
+
+R2 evidence: 23 initial loopback cases failed across 21 distinct REST paths. A valid signature could cover an empty array because the SDK had already consumed the input. The 46 regression cases now cover body values and signatures, reused rows, nested allocations, limits, enumeration failure, Easy Convert currency codes and partial signal bot cancellations. All 1,132 offline tests passed. Both Release targets, examples and tests built without warnings. No live requests to trading endpoints or publication.
+
+R2 contract notes: [Position Builder](https://www.okx.com/docs-v5/en/#trading-account-rest-api-position-builder-new) and its [trend graph](https://www.okx.com/docs-v5/en/#trading-account-rest-api-position-builder-trend-graph) specify string position fields. [Custom collateral](https://www.okx.com/docs-v5/en/#trading-account-rest-api-set-collateral-assets) requires currencies. [Signal Bot creation](./reference/signal-bot.md#instrument-lists-and-cancellation) retains the example's array despite a conflicting table. For [one-click repayment v1](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-trade-one-click-repay), the second sample row uses different fill keys from the table and first row; do not infer debt or repayment amounts from those aliases. Recheck these discrepancies at the review checkpoint.
 
 ## December 24 review follow-up
 

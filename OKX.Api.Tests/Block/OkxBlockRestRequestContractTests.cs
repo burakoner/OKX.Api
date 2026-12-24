@@ -154,5 +154,9 @@ public class OkxBlockRestRequestContractTests
     }
 
     private static JObject SerializeParameters(ParameterCollection parameters)
-        => JObject.Parse(JsonConvert.SerializeObject(parameters, SerializerOptions.WithConverters));
+    {
+        // Resolve deferred body fields just as ApiSharp does before signing.
+        var body = parameters.ToDictionary(x => x.Key, x => x.Value is Func<object> read ? read() : x.Value);
+        return JObject.Parse(JsonConvert.SerializeObject(body, SerializerOptions.WithConverters));
+    }
 }

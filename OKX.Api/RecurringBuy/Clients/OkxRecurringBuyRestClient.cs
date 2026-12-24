@@ -50,7 +50,7 @@ public class OkxRecurringBuyRestClient(OkxRestApiClient root) : OkxBaseRestClien
     {
         var parameters = new ParameterCollection {
             {"stgyName", strategyName },
-            {"recurringList", recurringList },
+            {"recurringList", BodyArray(recurringList, item => item with { }, nameof(recurringList)) },
             {"timeZone", timeZone },
             {"amt", amount.ToOkxString() },
             {"investmentCcy", investmentCurrency },
@@ -218,7 +218,7 @@ public class OkxRecurringBuyRestClient(OkxRestApiClient root) : OkxBaseRestClien
     {
         var parameters = new ParameterCollection {
             { "algoId", algoOrderId.ToOkxString() },
-            { "recurringList", recurringList },
+            { "recurringList", BodyArray(recurringList, item => item with { }, nameof(recurringList)) },
         };
 
         return ProcessOneRequestAsync<OkxRecurringBuyOrderResponse>(GetUri("api/v5/tradingBot/recurring/amend-price-range"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);

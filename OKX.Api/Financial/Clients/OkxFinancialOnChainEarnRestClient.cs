@@ -43,7 +43,7 @@ public class OkxFinancialOnChainEarnRestClient(OkxRestApiClient root) : OkxBaseR
     {
         var parameters = new ParameterCollection {
             {"productId", productId },
-            {"investData", investData },
+            {"investData", BodyArray(investData, item => item with { }, nameof(investData)) },
         };
         parameters.AddOptional("term", term);
         parameters.AddOptional("tag", OkxConstants.BrokerId);

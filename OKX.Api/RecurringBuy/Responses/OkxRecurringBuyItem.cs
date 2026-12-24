@@ -16,4 +16,12 @@ public record OkxRecurringBuyItem
     /// </summary>
     [JsonProperty("ratio")]
     public string Ratio { get; set; } = string.Empty;
+
+    /// <summary>Minimum price. Omit with null; an empty string means no limit.</summary>
+    [JsonProperty("minPx", NullValueHandling = NullValueHandling.Ignore)]
+    public string? MinimumPrice { get; set; }
+
+    /// <summary>Maximum price. Omit with null; an empty string means no limit.</summary>
+    [JsonProperty("maxPx", NullValueHandling = NullValueHandling.Ignore)]
+    public string? MaximumPrice { get; set; }
 }

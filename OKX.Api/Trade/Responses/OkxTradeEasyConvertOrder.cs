@@ -21,7 +21,18 @@ public record OkxTradeEasyConvertOrder
     /// Type of mainstream currency convert to
     /// </summary>
     [JsonProperty("toCcy")]
-    public decimal ToCurrency { get; set; }
+    public string ToCurrencyCode { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Legacy numeric view. Returns zero for non-numeric currency codes, not the filled amount.
+    /// </summary>
+    [JsonIgnore]
+    [Obsolete("Use ToCurrencyCode for the currency code or ToFilledAmount for the amount.")]
+    public decimal ToCurrency
+    {
+        get => decimal.TryParse(ToCurrencyCode, NumberStyles.Number, CultureInfo.InvariantCulture, out var value) ? value : 0m;
+        set => ToCurrencyCode = value.ToOkxString();
+    }
 
     /// <summary>
     /// Filled amount of small payment currency convert from

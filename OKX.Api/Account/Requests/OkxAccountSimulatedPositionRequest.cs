@@ -15,17 +15,20 @@ public record OkxAccountSimulatedPositionRequest
     /// Quantity of positions
     /// </summary>
     [JsonProperty("pos")]
+    [JsonConverter(typeof(DecimalAsStringConverter))]
     public decimal Quantity { get; set; }
 
     /// <summary>
     /// Average open price
     /// </summary>
     [JsonProperty("avgPx")]
+    [JsonConverter(typeof(DecimalAsStringConverter))]
     public decimal AveragePrice { get; set; }
 
     /// <summary>
     /// leverage
     /// </summary>
-    [JsonProperty("lever")]
+    [JsonProperty("lever", NullValueHandling = NullValueHandling.Ignore)]
+    [JsonConverter(typeof(DecimalAsStringNullableConverter))]
     public decimal? Leverage { get; set; }
 }

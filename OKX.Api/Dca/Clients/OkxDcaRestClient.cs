@@ -85,7 +85,7 @@ public class OkxDcaRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
             { "initOrdAmt", initialOrderAmount.ToOkxString() },
             { "maxSafetyOrds", maximumSafetyOrders.ToOkxString() },
             { "tpPct", takeProfitTarget.ToOkxString() },
-            { "triggerParams", triggerParameters },
+            { "triggerParams", BodyArray(triggerParameters, trigger => trigger with { }, nameof(triggerParameters)) },
         };
         parameters.AddEnum("algoOrdType", algoOrderType);
         parameters.AddOptional("allowReinvest", allowReinvest);
@@ -168,7 +168,7 @@ public class OkxDcaRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
             { "safetyOrdAmt", safetyOrderAmount.ToOkxString() },
             { "maxSafetyOrds", maximumSafetyOrders.ToOkxString() },
             { "reserveFunds", reserveFunds },
-            { "triggerParams", triggerParameters },
+            { "triggerParams", BodyArray(triggerParameters, trigger => trigger with { }, nameof(triggerParameters)) },
         };
 
         return ProcessOneRequestAsync<OkxDcaOrderResponse>(GetUri("api/v5/tradingBot/dca/amend-order-algo"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);

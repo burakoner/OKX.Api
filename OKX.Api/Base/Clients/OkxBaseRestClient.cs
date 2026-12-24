@@ -22,6 +22,29 @@ public abstract class OkxBaseRestClient : RestApiClient
         Thread.CurrentThread.CurrentUICulture = OkxConstants.OkxCultureInfo;
     }
 
+    // ApiSharp resolves a body factory once after throttling, then serializes its result
+    // repeatedly. Copy mutable rows during enumeration, before the producer can reuse them.
+    internal static Func<object> BodyArray<T>(IEnumerable<T> source, Func<T, T>? copy = null,
+        string? requiredField = null, int? maximum = null) where T : class
+    {
+        if (source is null) throw new ArgumentNullException(nameof(source));
+        return () =>
+        {
+            var items = new List<T>();
+            foreach (var item in source)
+            {
+                if (items.Count == maximum)
+                    throw new ArgumentException($"At most {maximum} items are allowed.", requiredField);
+                if (item is null || item is string text && string.IsNullOrWhiteSpace(text))
+                    throw new ArgumentException("A request array cannot contain null or blank items.", requiredField);
+                items.Add(copy is null ? item : copy(item));
+            }
+            if (requiredField != null && items.Count == 0)
+                throw new ArgumentException("A non-empty request array is required.", requiredField);
+            return items;
+        };
+    }
+
     #region Override Methods
     /// <inheritdoc />
     protected override async Task<RestCallResult<T>> SendRequestAsync<T>(
@@ -77,9 +100,28 @@ public abstract class OkxBaseRestClient : RestApiClient
         return CreateServerError(code, envelope["msg"]?.Type == JTokenType.String ? (string?)envelope["msg"] : null, null);
     }
 
+    // ApiSharp's error hook receives no URI. Only these cancellation calls read the
+    // whole acknowledgement themselves, including readable siblings of malformed rows.
+    private readonly AsyncLocal<bool> _readingCancellation = new();
+
+    internal async Task<RestCallResult<JToken>> SendCancellationRequestAsync(Uri uri, ParameterCollection parameters,
+        CancellationToken ct)
+    {
+        try
+        {
+            _readingCancellation.Value = true;
+            return await SendRawRequestAsync<JToken>(uri, HttpMethod.Post, ct, signed: true,
+                bodyParameters: parameters).ConfigureAwait(false);
+        }
+        finally
+        {
+            _readingCancellation.Value = false;
+        }
+    }
+
     /// <inheritdoc />
     protected override Task<ServerError?> TryParseErrorAsync(JToken message)
-        => Task.FromResult(ParseEnvelopeError(message));
+        => Task.FromResult(_readingCancellation.Value ? null : ParseEnvelopeError(message));
 
     private static ServerError? ParseEnvelopeError(JToken message)
     {
@@ -347,7 +389,7 @@ public abstract class OkxBaseRestClient : RestApiClient
 
     }
 
-    private static ServerError CreateServerError(int code, string? errorMessage, string? subCode)
+    internal static ServerError CreateServerError(int code, string? errorMessage, string? subCode)
     {
         var message = string.IsNullOrWhiteSpace(errorMessage) ? $"OKX error {code}" : errorMessage!;
         if (!string.IsNullOrWhiteSpace(subCode))

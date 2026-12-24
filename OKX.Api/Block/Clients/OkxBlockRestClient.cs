@@ -100,9 +100,7 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         IEnumerable<string>? clientRfqIds = null,
         CancellationToken ct = default)
     {
-        var parameters = new ParameterCollection();
-        parameters.AddOptional("rfqIds", rfqIds);
-        parameters.AddOptional("clRfqIds", clientRfqIds);
+        var parameters = CancelBatchParameters("rfqIds", rfqIds, "clRfqIds", clientRfqIds);
 
         return ProcessListRequestAsync<OkxBlockCancelRfqResponse>(GetUri("api/v5/rfq/cancel-batch-rfqs"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
     }
@@ -138,7 +136,7 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
             { "rfqId", rfqId },
             { "quoteId", quoteId },
         };
-        parameters.AddOptional("legs", legs);
+        if (legs != null) parameters.Add("legs", BodyArray(legs, item => item with { }));
 
         return ProcessListRequestAsync<OkxBlockTrade>(GetUri("api/v5/rfq/execute-quote"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
     }
@@ -296,9 +294,7 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         IEnumerable<string>? clientQuoteIds = null,
         CancellationToken ct = default)
     {
-        var parameters = new ParameterCollection();
-        parameters.AddOptional("quoteIds", quoteIds);
-        parameters.AddOptional("clQuoteIds", clientQuoteIds);
+        var parameters = CancelBatchParameters("quoteIds", quoteIds, "clQuoteIds", clientQuoteIds);
 
         return ProcessListRequestAsync<OkxBlockCancelQuoteResponse>(GetUri("api/v5/rfq/cancel-batch-quotes"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
     }
@@ -528,6 +524,26 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         return ProcessListRequestAsync<OkxBlockPublicRecentTrade>(GetUri("api/v5/market/block-trades"), HttpMethod.Get, ct, signed: false, queryParameters: parameters);
     }
 
+    private static ParameterCollection CancelBatchParameters(string field, IEnumerable<string>? ids,
+        string clientField, IEnumerable<string>? clientIds)
+    {
+        if (ids is null && clientIds is null)
+            throw new ArgumentException($"Supply {field} or {clientField}.");
+
+        var parameters = new ParameterCollection();
+        if (ids != null && ReferenceEquals(ids, clientIds))
+        {
+            var shared = new Lazy<object>(BodyArray(ids, requiredField: field, maximum: 100));
+            Func<object> capture = () => shared.Value;
+            parameters.Add(field, capture);
+            parameters.Add(clientField, capture);
+            return parameters;
+        }
+        if (ids != null) parameters.Add(field, BodyArray(ids, requiredField: field, maximum: 100));
+        if (clientIds != null) parameters.Add(clientField, BodyArray(clientIds, requiredField: clientField, maximum: 100));
+        return parameters;
+    }
+
     private static ParameterCollection CreateRfqRequestParameters(
         IEnumerable<string> counterparties,
         IEnumerable<OkxBlockLegRequest> legs,
@@ -539,14 +555,22 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     {
         var parameters = new ParameterCollection
         {
-            { "counterparties", counterparties },
-            { "legs", legs },
+            { "counterparties", BodyArray(counterparties, requiredField: nameof(counterparties)) },
+            { "legs", BodyArray(legs, leg => leg with { }, nameof(legs), maximum: 15) },
             { "anonymous", anonymous },
             { "allowPartialExecution", allowPartialExecution },
         };
         parameters.AddOptional("clRfqId", clientRfqId);
         parameters.AddOptional("tag", tag ?? OkxConstants.BrokerId);
-        parameters.AddOptional("acctAlloc", accountAllocations);
+        if (accountAllocations != null)
+        {
+            var allocations = new OkxNestedBodyArrays<OkxBlockAllocationLegRequest>(leg => leg with { });
+            parameters.Add("acctAlloc", BodyArray(accountAllocations, account => account with
+            {
+                Legs = allocations.Capture(account.Legs) is { Length: > 0 } captured ? captured
+                    : throw new ArgumentException("An RFQ allocation requires legs.", nameof(accountAllocations))
+            }));
+        }
         return parameters;
     }
 
@@ -562,7 +586,7 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         var parameters = new ParameterCollection
         {
             { "rfqId", rfqId },
-            { "legs", legs },
+            { "legs", BodyArray(legs, leg => leg with { }, nameof(legs)) },
             { "anonymous", anonymous },
         };
         parameters.AddEnum("quoteSide", quoteSide);

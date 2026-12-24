@@ -86,6 +86,10 @@ The 49 new September 30 cases use local signed REST requests and captured WS com
 - `PlaceOneClickRepayOrderV2Async`
 - `GetOneClickRepayHistoryV2Async`
 
+[Easy Convert](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-easy-convert) and [one-click repayment v1](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-trade-one-click-repay) accept 1–5 input currencies. The target must not be among them. For [v2](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-trade-one-click-repay-new), the first repayment currency has the highest priority. The debt currency may itself appear in that list.
+
+Read `ToCurrencyCode` for the Easy Convert destination (e.g. `OKB`) and `ToFilledAmount` for the amount. The obsolete numeric `ToCurrency` property remains for compatibility and returns zero for non-numeric codes. This also applies to Easy Convert history.
+
 ### Operational Controls
 
 - `MassCancelAsync`

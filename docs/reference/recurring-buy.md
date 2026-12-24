@@ -46,6 +46,10 @@ var order = await api.RecurringBuy.GetOrderAsync(123456789);
 - `GetOrderAsync`
 - `GetSubOrdersAsync`
 
+## Price limits
+
+For [placement](https://www.okx.com/docs-v5/en/#order-book-trading-recurring-buy-post-place-recurring-buy-order), set `OkxRecurringBuyItem.MinimumPrice` and `MaximumPrice` per currency. A null value omits that limit; an empty string explicitly means no limit. For [amendments](https://www.okx.com/docs-v5/en/#order-book-trading-recurring-buy-post-amend-price-range), both price fields are sent.
+
 ## Tips
 
 - Recurring buy methods operate on strategy IDs (`algoOrderId`) rather than ordinary order IDs.

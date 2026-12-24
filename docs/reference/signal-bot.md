@@ -50,6 +50,12 @@ var positions = await api.SignalBot.GetPositionsAsync(123456789);
 - `GetSubOrdersAsync`
 - `GetEventHistoryAsync`
 
+## Instrument lists and cancellation
+
+For [Create signal bot](https://www.okx.com/docs-v5/en/#order-book-trading-signal-bot-trading-post-create-signal-bot), the OKX example uses a JSON array for `instIds` while the table says comma-separated string. The wrapper keeps the example's array format, also specified for [Set instruments](https://www.okx.com/docs-v5/en/#order-book-trading-signal-bot-trading-post-set-instruments). This choice has not been verified against a live account.
+
+[Cancel signal bots](https://www.okx.com/docs-v5/en/#order-book-trading-signal-bot-trading-post-cancel-signal-bots) takes 1–10 distinct positive IDs. `CancelSignalBotsAsync` sends a root JSON array of objects with string `algoId` values. Check both `Success` and `Data`: a failed batch can still contain confirmed IDs in **response order**. Missing, duplicate, foreign or rejected results do not confirm a target. Reconcile unresolved bots before retrying; the wrapper does not replay the request.
+
 ## Tips
 
 - `CreateSignalAsync` and `CreateChannelAsync` are aliases around the same concept; use the name that best matches your codebase.

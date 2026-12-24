@@ -191,7 +191,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 
         if (ct.IsCancellationRequested) return CancelledBatch<OkxTradeOrderPlaceResponse>(ct);
 
-        var attachments = new OkxTradeAttachments<OkxTradeOrderPlaceRequestAttachedAlgo>(leg => leg with { });
+        var attachments = new OkxNestedBodyArrays<OkxTradeOrderPlaceRequestAttachedAlgo>(leg => leg with { });
         var payload = OkxTradeBatch.Capture(orders, order =>
         {
             if (order is null)
@@ -338,7 +338,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 
         if (ct.IsCancellationRequested) return CancelledBatch<OkxTradeOrderAmend>(ct);
 
-        var attachments = new OkxTradeAttachments<OkxTradeOrderAmendRequestAttachedAlgo>(leg => leg with { });
+        var attachments = new OkxNestedBodyArrays<OkxTradeOrderAmendRequestAttachedAlgo>(leg => leg with { });
         var payload = OkxTradeBatch.Capture(orders, order =>
         {
             if (order is null)
@@ -880,7 +880,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         CancellationToken ct = default)
     {
         var parameters = new ParameterCollection {
-            {"fromCcy", fromCcy },
+            {"fromCcy", ConversionCurrencies(fromCcy, toCcy, nameof(fromCcy)) },
             {"toCcy", toCcy },
         };
         parameters.AddOptionalEnum("source", source);
@@ -932,7 +932,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     public Task<RestCallResult<List<OkxTradeOneClickRepayOrder>>> PlaceOneClickRepayOrderAsync(IEnumerable<string> debtCcy, string repayCcy, CancellationToken ct = default)
     {
         var parameters = new ParameterCollection {
-            {"debtCcy", debtCcy },
+            {"debtCcy", ConversionCurrencies(debtCcy, repayCcy, nameof(debtCcy)) },
             {"repayCcy", repayCcy },
         };
 
@@ -982,11 +982,17 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     {
         var parameters = new ParameterCollection {
             {"debtCcy", debtCcy },
-            {"repayCcyList", repayCcyList },
+            {"repayCcyList", BodyArray(repayCcyList, requiredField: nameof(repayCcyList)) },
         };
 
         return ProcessListRequestAsync<OkxTradeOneClickRepayOrderV2>(GetUri("api/v5/trade/one-click-repay-v2"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
     }
+
+    // Only Easy Convert and the original one-click repayment have these restrictions.
+    private static Func<object> ConversionCurrencies(IEnumerable<string> currencies, string target, string name)
+        => BodyArray(currencies, currency => string.Equals(currency, target, StringComparison.OrdinalIgnoreCase)
+            ? throw new ArgumentException("The target currency cannot be in the input list.", name)
+            : currency, name, maximum: 5);
 
     /// <summary>
     /// Get the history and status of one-click repay trades in the past 7 days. Only applicable to SPOT mode.

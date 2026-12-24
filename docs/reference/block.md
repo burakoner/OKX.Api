@@ -73,6 +73,10 @@ var publicTrades = await api.Block.GetPublicExecutedTradesAsync();
 - `SubscribeToUserStructureTradesAsync`
 - `SubscribeToPublicStructureTradesAsync`
 
+## Collection limits
+
+[Create RFQ](https://www.okx.com/docs-v5/en/#block-trading-rest-api-create-rfq) supports up to 15 legs. Per-account allocations retain their own nested legs. [Cancel multiple RFQs](https://www.okx.com/docs-v5/en/#block-trading-rest-api-cancel-multiple-rfqs) and [cancel multiple quotes](https://www.okx.com/docs-v5/en/#block-trading-rest-api-cancel-multiple-quotes) require a list of 1–100 exchange or client IDs. When both lists are sent, exchange IDs take precedence.
+
 ## Tips
 
 - Keep public and private block flows separate in your application design; they serve very different use cases.

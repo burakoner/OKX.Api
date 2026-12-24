@@ -5,14 +5,6 @@
 /// </summary>
 public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 {
-    // ApiSharp's error hook receives no URI. Only defer to the complete acknowledgement
-    // reader for this async cancellation call, never for concurrent Algo queries or orders.
-    private readonly AsyncLocal<bool> _readingCancellation = new();
-
-    /// <inheritdoc />
-    protected override Task<ServerError?> TryParseErrorAsync(JToken message)
-        => _readingCancellation.Value ? Task.FromResult<ServerError?>(null) : base.TryParseErrorAsync(message);
-
     /// <summary>
     /// Place a conditional, OCO, standalone chase, trigger, trailing stop, TWAP, iceberg, or smart iceberg algo order.
     /// </summary>
@@ -273,17 +265,7 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         var parameters = new ParameterCollection();
         parameters.SetBody(payload);
 
-        RestCallResult<JToken> result;
-        try
-        {
-            _readingCancellation.Value = true;
-            result = await SendRawRequestAsync<JToken>(GetUri("api/v5/trade/cancel-algos"), HttpMethod.Post, ct,
-                signed: true, bodyParameters: parameters).ConfigureAwait(false);
-        }
-        finally
-        {
-            _readingCancellation.Value = false;
-        }
+        var result = await SendCancellationRequestAsync(GetUri("api/v5/trade/cancel-algos"), parameters, ct).ConfigureAwait(false);
         var raw = result.Raw ?? "";
         if (!result.Success) return new(result.Request, result.Response, raw, result.Error);
         var (items, error) = OkxTradeAcknowledgements.Read<OkxAlgoCancelOrderResponse>(

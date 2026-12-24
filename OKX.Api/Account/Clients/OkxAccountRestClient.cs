@@ -1171,8 +1171,8 @@ public partial class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestCl
         parameters.AddOptionalEnum("acctLv", accountLevel);
         parameters.AddOptional("inclRealPosAndEq", importExisting);
         parameters.AddOptional("lever", leverage?.ToOkxString());
-        parameters.AddOptional("simPos", simulatedPositions);
-        parameters.AddOptional("simAsset", simulatedAssets);
+        if (simulatedPositions != null) parameters.Add("simPos", BodyArray(simulatedPositions, item => item with { }));
+        if (simulatedAssets != null) parameters.Add("simAsset", BodyArray(simulatedAssets, item => item with { }));
         parameters.AddOptionalEnum("greeksType", greeksType);
         parameters.AddOptional("idxVol", volatilityPercentage?.ToOkxString());
 
@@ -1197,8 +1197,8 @@ public partial class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestCl
     {
         var parameters = new ParameterCollection();
         parameters.AddOptional("inclRealPosAndEq", importExisting);
-        parameters.AddOptional("simPos", simulatedPositions);
-        parameters.AddOptional("simAsset", simulatedAssets);
+        if (simulatedPositions != null) parameters.Add("simPos", BodyArray(simulatedPositions, item => item with { }));
+        if (simulatedAssets != null) parameters.Add("simAsset", BodyArray(simulatedAssets, item => item with { }));
         parameters.AddOptional("type", "mmr");
         parameters.AddOptional("mmrConfig", simulatedMmr);
 
@@ -1359,7 +1359,9 @@ public partial class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestCl
         var parameters = new ParameterCollection();
         parameters.AddEnum("type", type);
         parameters.Add("collateralEnabled", collateralEnabled);
-        parameters.AddOptional("ccyList", currencies);
+        if (type == OkxAccountCollateralAssetsMode.Custom)
+            parameters.Add("ccyList", BodyArray(currencies ?? throw new ArgumentNullException(nameof(currencies)), requiredField: nameof(currencies)));
+        else if (currencies != null) parameters.Add("ccyList", BodyArray(currencies));
 
         return ProcessOneRequestAsync<OkxAccountCollateralAssets>(GetUri("api/v5/account/set-collateral-assets"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
     }
