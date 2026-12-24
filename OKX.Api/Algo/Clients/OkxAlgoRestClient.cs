@@ -215,8 +215,8 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         // Broker Id
         parameters.AddOptional("tag", OkxConstants.BrokerId);
 
-        // Reequest
-        return ProcessOneRequestAsync<OkxAlgoOrderResponse>(GetUri("api/v5/trade/order-algo"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxAlgoOrderResponse>("api/v5/trade/order-algo", parameters,
+            new(null, clientOrderId), ct);
     }
 
     /// <summary>
@@ -265,7 +265,7 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         var parameters = new ParameterCollection();
         parameters.SetBody(payload);
 
-        var result = await SendCancellationRequestAsync(GetUri("api/v5/trade/cancel-algos"), parameters, ct).ConfigureAwait(false);
+        var result = await SendAcknowledgementRequestAsync(GetUri("api/v5/trade/cancel-algos"), parameters, ct).ConfigureAwait(false);
         var raw = result.Raw ?? "";
         if (!result.Success) return new(result.Request, result.Response, raw, result.Error);
         var (items, error) = OkxTradeAcknowledgements.Read<OkxAlgoCancelOrderResponse>(
@@ -375,8 +375,8 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("attachAlgoOrds", attachedAlgoOrderList is { Count: > 0 } ? attachedAlgoOrderList : null);
         parameters.AddOptional("advChaseParams", advancedChaseParameterList is { Count: > 0 } ? advancedChaseParameterList : null);
 
-        // Reequest
-        return ProcessOneRequestAsync<OkxAlgoAmendOrderResponse>(GetUri("api/v5/trade/amend-algos"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxAlgoAmendOrderResponse>("api/v5/trade/amend-algos", parameters,
+            new(algoOrderId, algoClientOrderId, clientRequestId), ct);
     }
 
     /// <summary>

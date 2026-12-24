@@ -41,6 +41,7 @@ public class OkxSpreadRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
     {
         if (request is null)
             throw new ArgumentNullException(nameof(request));
+        request = request with { };
         if (string.IsNullOrWhiteSpace(request.SpreadId))
             throw new ArgumentException("Spread ID is required.", nameof(request));
 
@@ -54,7 +55,8 @@ public class OkxSpreadRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
         parameters.AddOptional("clOrdId", request.ClientOrderId);
         parameters.AddOptional("tag", OkxConstants.BrokerId);
 
-        return ProcessOneRequestAsync<OkxSpreadOrderPlace>(GetUri("api/v5/sprd/order"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxSpreadOrderPlace>("api/v5/sprd/order", parameters,
+            new(null, request.ClientOrderId), ct);
     }
 
     /// <summary>
@@ -70,7 +72,8 @@ public class OkxSpreadRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
         parameters.AddOptional("ordId", orderId?.ToOkxString());
         parameters.AddOptional("clOrdId", clientOrderId);
 
-        return ProcessOneRequestAsync<OkxSpreadOrderCancel>(GetUri("api/v5/sprd/cancel-order"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxSpreadOrderCancel>("api/v5/sprd/cancel-order", parameters,
+            new(orderId, clientOrderId), ct);
     }
 
     /// <summary>
@@ -126,6 +129,7 @@ public class OkxSpreadRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
     {
         if (request is null)
             throw new ArgumentNullException(nameof(request));
+        request = request with { };
         var parameters = new ParameterCollection();
         parameters.AddOptional("ordId", request.OrderId?.ToOkxString());
         parameters.AddOptional("clOrdId", request.ClientOrderId);
@@ -133,7 +137,8 @@ public class OkxSpreadRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
         parameters.AddOptional("newSz", request.NewQuantity?.ToOkxString());
         parameters.AddOptional("newPx", request.NewPrice?.ToOkxString());
 
-        return ProcessOneRequestAsync<OkxSpreadOrderAmend>(GetUri("api/v5/sprd/amend-order"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxSpreadOrderAmend>("api/v5/sprd/amend-order", parameters,
+            new(request.OrderId, request.ClientOrderId, request.RequestId), ct);
     }
 
     /// <summary>

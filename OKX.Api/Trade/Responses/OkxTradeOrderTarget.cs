@@ -8,14 +8,14 @@ internal readonly struct OkxTradeOrderTarget(long? orderId, string? clientOrderI
     public static OkxTradeOrderTarget From(OkxTradeOrderAmendRequest order) => new(order.OrderId, order.ClientOrderId, order.RequestId);
     public static OkxTradeOrderTarget From(OkxTradeOrderCancelRequest order) => new(order.OrderId, order.ClientOrderId);
 
-    public bool Matches(JToken row)
+    public bool Matches(JToken row, bool algo = false)
     {
         var rejected = row["sCode"]!.ToString() != "0";
         if (!MatchesEcho(requestId, row["reqId"], rejected)) return false;
 
-        // OKX uses ordId instead of clOrdId when both are sent.
-        if (orderId is null) return MatchesEcho(clientOrderId, row["clOrdId"], rejected);
-        var id = row["ordId"];
+        // OKX uses the exchange ID instead of the client ID when both are sent.
+        if (orderId is null) return MatchesEcho(clientOrderId, row[algo ? "algoClOrdId" : "clOrdId"], rejected);
+        var id = row[algo ? "algoId" : "ordId"];
         if (rejected && Missing(id)) return true;
         return id?.Type is JTokenType.String or JTokenType.Integer
             && id.ToString() == orderId.Value.ToOkxString();

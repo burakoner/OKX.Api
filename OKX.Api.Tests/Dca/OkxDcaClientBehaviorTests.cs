@@ -80,7 +80,7 @@ public class OkxDcaClientBehaviorTests
     [Fact]
     public async Task AmendOrderAsync_SendsExpectedBody()
     {
-        using var server = CreateServer("/api/v5/tradingBot/dca/amend-order-algo", "order-response.json");
+        using var server = CreateServer("/api/v5/tradingBot/dca/amend-order-algo", "order-response.json", "123");
         var client = CreateClient(server);
 
         var result = await client.DCA.AmendOrderAsync(new OkxDcaAmendOrderRequest
@@ -128,7 +128,7 @@ public class OkxDcaClientBehaviorTests
     [Fact]
     public async Task StopOrderAsync_SendsExpectedBody()
     {
-        using var server = CreateServer("/api/v5/tradingBot/dca/stop", "order-response.json");
+        using var server = CreateServer("/api/v5/tradingBot/dca/stop", "order-response.json", "321");
         var client = CreateClient(server);
 
         var result = await client.DCA.StopOrderAsync(321, OkxDcaAlgoOrderType.ContractDca, OkxDcaStopType.Keep);
@@ -225,7 +225,7 @@ public class OkxDcaClientBehaviorTests
     [Fact]
     public async Task AmendReinvestmentAsync_SendsExpectedBody()
     {
-        using var server = CreateServer("/api/v5/tradingBot/dca/settings/reinvestment", "order-response.json");
+        using var server = CreateServer("/api/v5/tradingBot/dca/settings/reinvestment", "order-response.json", "654");
         var client = CreateClient(server);
 
         var result = await client.DCA.AmendReinvestmentAsync(654, OkxDcaAlgoOrderType.ContractDca, true);
@@ -240,7 +240,7 @@ public class OkxDcaClientBehaviorTests
     [Fact]
     public async Task AmendTakeProfitAsync_SendsExpectedBody()
     {
-        using var server = CreateServer("/api/v5/tradingBot/dca/settings/take-profit", "order-response.json");
+        using var server = CreateServer("/api/v5/tradingBot/dca/settings/take-profit", "order-response.json", "654");
         var client = CreateClient(server);
 
         var result = await client.DCA.AmendTakeProfitAsync(654, OkxDcaAlgoOrderType.ContractDca, 52000m);
@@ -287,7 +287,7 @@ public class OkxDcaClientBehaviorTests
     [Fact]
     public async Task AddMarginAsync_SendsExpectedBody()
     {
-        using var server = CreateServer("/api/v5/tradingBot/dca/margin/add", "order-response.json");
+        using var server = CreateServer("/api/v5/tradingBot/dca/margin/add", "order-response.json", "888");
         var client = CreateClient(server);
 
         var result = await client.DCA.AddMarginAsync(888, 25m);
@@ -301,7 +301,7 @@ public class OkxDcaClientBehaviorTests
     [Fact]
     public async Task ReduceMarginAsync_SendsExpectedBody()
     {
-        using var server = CreateServer("/api/v5/tradingBot/dca/margin/reduce", "order-response.json");
+        using var server = CreateServer("/api/v5/tradingBot/dca/margin/reduce", "order-response.json", "999");
         var client = CreateClient(server);
 
         var result = await client.DCA.ReduceMarginAsync(999, 10m);
@@ -315,12 +315,21 @@ public class OkxDcaClientBehaviorTests
     private static JObject ParseBody(LocalOkxRestServer server)
         => JObject.Parse(Assert.Single(server.Requests).Body);
 
-    private static LocalOkxRestServer CreateServer(string path, string fixtureName)
-        => new(new Dictionary<string, string>
+    private static LocalOkxRestServer CreateServer(string path, string fixtureName, string? algoId = null)
+    {
+        var response = FixtureReader.ReadManual("Dca", fixtureName);
+        if (algoId is not null)
         {
-            [$"GET {path}"] = FixtureReader.ReadManual("Dca", fixtureName),
-            [$"POST {path}"] = FixtureReader.ReadManual("Dca", fixtureName),
+            var order = JObject.Parse(response);
+            order["data"]![0]!["algoId"] = algoId;
+            response = order.ToString();
+        }
+        return new(new Dictionary<string, string>
+        {
+            [$"GET {path}"] = response,
+            [$"POST {path}"] = response,
         });
+    }
 
     private static OkxRestApiClient CreateClient(LocalOkxRestServer server)
     {

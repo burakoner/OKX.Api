@@ -21,9 +21,11 @@ public record OkxSpreadOrderPlaceRequest
     public OkxSpreadOrderType OrderType { get; set; }
 
     [JsonProperty("px", NullValueHandling = NullValueHandling.Ignore)]
+    [JsonConverter(typeof(DecimalAsStringNullableConverter))]
     public decimal? Price { get; set; }
 
     [JsonProperty("sz")]
+    [JsonConverter(typeof(DecimalAsStringConverter))]
     public decimal Quantity { get; set; }
 
     [JsonProperty("tag", NullValueHandling = NullValueHandling.Ignore)]

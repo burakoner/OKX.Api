@@ -139,7 +139,7 @@ public class OkxSignalBotRestClient(OkxRestApiClient root) : OkxBaseRestClient(r
 
         var parameters = new ParameterCollection();
         parameters.SetBody(ids.Select(id => new { algoId = id.ToOkxString() }).ToArray());
-        var result = await SendCancellationRequestAsync(GetUri("api/v5/tradingBot/signal/stop-order-algo"),
+        var result = await SendAcknowledgementRequestAsync(GetUri("api/v5/tradingBot/signal/stop-order-algo"),
             parameters, ct).ConfigureAwait(false);
         if (!result.Success) return new(result.Request, result.Response, result.Raw ?? "", result.Error);
 

@@ -100,28 +100,37 @@ public abstract class OkxBaseRestClient : RestApiClient
         return CreateServerError(code, envelope["msg"]?.Type == JTokenType.String ? (string?)envelope["msg"] : null, null);
     }
 
-    // ApiSharp's error hook receives no URI. Only these cancellation calls read the
-    // whole acknowledgement themselves, including readable siblings of malformed rows.
-    private readonly AsyncLocal<bool> _readingCancellation = new();
+    // ApiSharp's error hook receives no URI. These commands interpret the envelope
+    // and individual outcomes together, including readable rows on failure.
+    private readonly AsyncLocal<bool> _readingAcknowledgement = new();
 
-    internal async Task<RestCallResult<JToken>> SendCancellationRequestAsync(Uri uri, ParameterCollection parameters,
+    internal async Task<RestCallResult<JToken>> SendAcknowledgementRequestAsync(Uri uri, ParameterCollection parameters,
         CancellationToken ct)
     {
         try
         {
-            _readingCancellation.Value = true;
+            _readingAcknowledgement.Value = true;
             return await SendRawRequestAsync<JToken>(uri, HttpMethod.Post, ct, signed: true,
                 bodyParameters: parameters).ConfigureAwait(false);
         }
         finally
         {
-            _readingCancellation.Value = false;
+            _readingAcknowledgement.Value = false;
         }
+    }
+
+    internal async Task<RestCallResult<T>> SendOrderCommandAsync<T>(string endpoint, ParameterCollection parameters,
+        OkxTradeOrderTarget target, CancellationToken ct) where T : OkxRestApiErrorBase
+    {
+        var result = await SendAcknowledgementRequestAsync(GetUri(endpoint), parameters, ct).ConfigureAwait(false);
+        if (!result.Success) return new(result.Request, result.Response, result.Raw ?? "", result.Error);
+        var (item, error) = OkxOrderAcknowledgement.Read<T>(result.Data, target);
+        return new(result.Request, result.Response, item!, result.Raw ?? "", error);
     }
 
     /// <inheritdoc />
     protected override Task<ServerError?> TryParseErrorAsync(JToken message)
-        => Task.FromResult(_readingCancellation.Value ? null : ParseEnvelopeError(message));
+        => Task.FromResult(_readingAcknowledgement.Value ? null : ParseEnvelopeError(message));
 
     private static ServerError? ParseEnvelopeError(JToken message)
     {

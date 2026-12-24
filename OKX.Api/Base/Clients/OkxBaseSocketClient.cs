@@ -265,6 +265,14 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
         return error is null ? new CallResult<T>(result, data.ToString()) : new CallResult<T>(error, data.ToString()).As(result);
     }
 
+    private CallResult<T> SpreadReply<T, TItem>(JToken data, OkxTradeOrderTarget target) where TItem : OkxRestApiErrorBase
+    {
+        var (item, error) = OkxOrderAcknowledgement.Read<TItem>(data, target);
+        if (item is null && error?.Code is null) LogEvent(LogLevel.Warning, "Invalid trading response");
+        var result = item is T typed ? typed : default!;
+        return error is null ? new CallResult<T>(result, data.ToString()) : new CallResult<T>(error, data.ToString()).As(result);
+    }
+
     /// <inheritdoc />
     protected override bool HandleQueryResponse<T>(WebSocketConnection connection, object request, JToken data, out CallResult<T>? callResult)
     {
@@ -289,9 +297,6 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
             var amendOrderRequest = op == "amend-order" && request is OkxSocketRequest<OkxTradeOrderAmendRequest> socRequest02 && socRequest02.RequestId == id && socRequest02.Operation == OkxSocketOperation.AmendOrder;
             var cancelOrderRequest = op == "cancel-order" && request is OkxSocketRequest<OkxTradeOrderCancelRequest> socRequest03 && socRequest03.RequestId == id && socRequest03.Operation == OkxSocketOperation.CancelOrder;
             var massCancelOrderRequest = op == "mass-cancel" && request is OkxSocketRequest<OkxTradeMassCancelRequest> socRequest04 && socRequest04.RequestId == id && socRequest04.Operation == OkxSocketOperation.MassCancel;
-            var spreadPlaceOrderRequest = op == "sprd-order" && request is OkxSocketRequest<OkxSpreadOrderPlaceRequest> socRequest08 && socRequest08.RequestId == id && socRequest08.Operation == OkxSocketOperation.SpreadOrder;
-            var spreadAmendOrderRequest = op == "sprd-amend-order" && request is OkxSocketRequest<OkxSpreadOrderAmendRequest> socRequest09 && socRequest09.RequestId == id && socRequest09.Operation == OkxSocketOperation.SpreadAmendOrder;
-            var spreadCancelOrderRequest = op == "sprd-cancel-order" && request is OkxSocketRequest<OkxSpreadOrderCancelRequest> socRequest10 && socRequest10.RequestId == id && socRequest10.Operation == OkxSocketOperation.SpreadCancelOrder;
             var spreadMassCancelOrderRequest = op == "sprd-mass-cancel" && request is OkxSocketRequest<OkxSpreadMassCancelRequest> socRequest11 && socRequest11.RequestId == id && socRequest11.Operation == OkxSocketOperation.SpreadMassCancel;
             var placeBatchOrdersRequest = op == "batch-orders" && request is OkxSocketRequest<OkxTradeOrderPlaceRequest> socRequest05 && socRequest05.RequestId == id && socRequest05.Operation == OkxSocketOperation.BatchOrders;
             var amendBatchOrdersRequest = op == "batch-amend-orders" && request is OkxSocketRequest<OkxTradeOrderAmendRequest> socRequest06 && socRequest06.RequestId == id && socRequest06.Operation == OkxSocketOperation.BatchAmendOrders;
@@ -315,8 +320,29 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
                 return true;
             }
 
-            if (!massCancelOrderRequest && !spreadPlaceOrderRequest && !spreadAmendOrderRequest
-                && !spreadCancelOrderRequest && !spreadMassCancelOrderRequest) return false;
+            if (op == "sprd-order" && request is OkxSocketRequest<OkxSpreadOrderPlaceRequest>
+                { Operation: OkxSocketOperation.SpreadOrder, Arguments.Count: 1 } spreadPlace && spreadPlace.RequestId == id)
+            {
+                var place = spreadPlace.Arguments[0];
+                callResult = SpreadReply<T, OkxSpreadOrderPlace>(data, new(null, place.ClientOrderId));
+                return true;
+            }
+            if (op == "sprd-amend-order" && request is OkxSocketRequest<OkxSpreadOrderAmendRequest>
+                { Operation: OkxSocketOperation.SpreadAmendOrder, Arguments.Count: 1 } spreadAmend && spreadAmend.RequestId == id)
+            {
+                var amend = spreadAmend.Arguments[0];
+                callResult = SpreadReply<T, OkxSpreadOrderAmend>(data, new(amend.OrderId, amend.ClientOrderId, amend.RequestId));
+                return true;
+            }
+            if (op == "sprd-cancel-order" && request is OkxSocketRequest<OkxSpreadOrderCancelRequest>
+                { Operation: OkxSocketOperation.SpreadCancelOrder, Arguments.Count: 1 } spreadCancel && spreadCancel.RequestId == id)
+            {
+                var cancel = spreadCancel.Arguments[0];
+                callResult = SpreadReply<T, OkxSpreadOrderCancel>(data, new(cancel.OrderId, cancel.ClientOrderId));
+                return true;
+            }
+
+            if (!massCancelOrderRequest && !spreadMassCancelOrderRequest) return false;
 
             if (!OkxResponseCode.TryRead(data["code"], out var code))
             {
@@ -331,29 +357,16 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
                 return true;
             }
 
-            if (massCancelOrderRequest || spreadMassCancelOrderRequest)
+            if (data["data"] is not JArray { Count: 1 } rows || rows[0] is not JObject row
+                || row["result"]?.Type != JTokenType.Boolean)
             {
-                if (data["data"] is not JArray { Count: 1 } rows || rows[0] is not JObject row
-                    || row["result"]?.Type != JTokenType.Boolean)
-                {
-                    callResult = new(new ServerError("Expected one OKX mass cancellation result."), data.ToString());
-                    return true;
-                }
-                var accepted = (bool)row["result"]!;
-                var result = (T)(object)new OkxBooleanResponse { Result = accepted };
-                callResult = accepted ? new(result, data.ToString())
-                    : new CallResult<T>(new ServerError("OKX did not confirm mass cancellation."), data.ToString()).As(result);
+                callResult = new(new ServerError("Expected one OKX mass cancellation result."), data.ToString());
                 return true;
             }
-
-            var desResult = Deserialize<List<T>>(data["data"]!);
-            if (!desResult)
-            {
-                LogEvent(LogLevel.Warning, "Invalid trading response");
-                return false;
-            }
-
-            callResult = new CallResult<T>(desResult.Data.FirstOrDefault()!, data.ToString());
+            var accepted = (bool)row["result"]!;
+            var result = (T)(object)new OkxBooleanResponse { Result = accepted };
+            callResult = accepted ? new(result, data.ToString())
+                : new CallResult<T>(new ServerError("OKX did not confirm mass cancellation."), data.ToString()).As(result);
             return true;
         }
 

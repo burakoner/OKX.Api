@@ -10,22 +10,28 @@ Official OKX docs: [Order Book Trading](https://www.okx.com/docs-v5/en/#order-bo
 
 All `DCA` methods are private and require credentials.
 
+## Command acknowledgements
+
+All eight commands linked below require zero `code`, one row with zero `sCode` and a positive `algoId` string representable as `long`. Creation checks `algoClOrdId` when supplied; every change to an existing bot checks the submitted `algoId`. Rejections may lack an ID. Missing, extra or mismatched rows fail the call. A readable row in `Data` is not proof of success.
+
+Check the bot and its transactions before retrying an unconfirmed operation, particularly a manual buy or margin change. No automatic replay. Read-only queries retain their empty-result behavior.
+
 ## Example Calls
 
 ```csharp
-var place = await api.DCA.PlaceOrderAsync(new OkxDcaCreateOrderRequest());
-var open = await api.DCA.GetOpenOrdersAsync();
-var details = await api.DCA.GetPositionDetailsAsync(123456789);
-var cycles = await api.DCA.GetCyclesAsync(123456789);
+var type = OkxDcaAlgoOrderType.ContractDca;
+var open = await api.DCA.GetOpenOrdersAsync(type);
+var details = await api.DCA.GetPositionDetailsAsync(123456789, type);
+var cycles = await api.DCA.GetCyclesAsync(123456789, type);
 ```
 
 ## Method Catalog
 
 ### Strategy Lifecycle
 
-- `PlaceOrderAsync`
-- `AmendOrderAsync`
-- `StopOrderAsync`
+- [PlaceOrderAsync](https://www.okx.com/docs-v5/en/#order-book-trading-dca-trading-post-place-dca-algo-order)
+- [AmendOrderAsync](https://www.okx.com/docs-v5/en/#order-book-trading-dca-trading-post-amend-spot-dca-basic-param)
+- [StopOrderAsync](https://www.okx.com/docs-v5/en/#order-book-trading-dca-trading-post-stop-dca-algo-order)
 - `GetOrderAsync`
 - `GetOpenOrdersAsync`
 - `GetOrderHistoryAsync`
@@ -34,12 +40,12 @@ var cycles = await api.DCA.GetCyclesAsync(123456789);
 ### Strategy Operations
 
 - [ManualBuyAsync](https://www.okx.com/docs-v5/en/#order-book-trading-dca-trading-post-add-investment) accepts the optional order type (limit or market) and quote currency only for spot DCA. Omit both for contract DCA.
-- `AmendReinvestmentAsync`
-- `AmendTakeProfitAsync`
+- [AmendReinvestmentAsync](https://www.okx.com/docs-v5/en/#order-book-trading-dca-trading-post-amend-dca-reinvestment)
+- [AmendTakeProfitAsync](https://www.okx.com/docs-v5/en/#order-book-trading-dca-trading-post-amend-dca-take-profit-settings)
 - `GetPositionDetailsAsync`
 - `GetCyclesAsync`
-- `AddMarginAsync`
-- `ReduceMarginAsync`
+- [AddMarginAsync](https://www.okx.com/docs-v5/en/#order-book-trading-dca-trading-post-add-dca-margin)
+- [ReduceMarginAsync](https://www.okx.com/docs-v5/en/#order-book-trading-dca-trading-post-reduce-dca-margin)
 
 ## Request-Model Overloads
 
@@ -79,7 +85,15 @@ var amend = await api.DCA.AmendOrderAsync(new OkxDcaAmendOrderRequest
     InitialOrderAmount = 25m,
     SafetyOrderAmount = 15m,
     MaximumSafetyOrders = 3,
-    ReserveFunds = true
+    ReserveFunds = true,
+    TriggerParameters =
+    [
+        new OkxDcaTriggerParametersRequest
+        {
+            TriggerAction = OkxDcaTriggerAction.Start,
+            TriggerStrategy = OkxDcaTriggerStrategy.Instant
+        }
+    ]
 });
 ```
 

@@ -254,7 +254,7 @@ public class OkxSocketLoggingTests
         await client.OpenOffline();
         var order = new OkxSocketRequest<OkxSpreadOrderPlaceRequest>("11", OkxSocketOperation.SpreadOrder,
             [new OkxSpreadOrderPlaceRequest()]);
-        Assert.False(client.Match<OkxSpreadOrderPlace>(order,
+        Assert.True(client.Match<OkxSpreadOrderPlace>(order,
             """{"id":"11","op":"sprd-order","code":"0","data":[{"ordId":"privateOrder"}]}"""));
         Assert.False(client.Match<OkxSocketResponse>(new OkxSocketAuthRequest(OkxSocketOperation.Login),
             """{"event":"login","code":{"bad":"privateCode"}}"""));

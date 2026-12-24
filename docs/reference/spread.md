@@ -13,6 +13,14 @@ It is a mixed section:
 - order management requires credentials
 - order book, ticker, trade, and candle reads are public
 
+## Single-order acknowledgements
+
+REST [Place](https://www.okx.com/docs-v5/en/#spread-trading-rest-api-place-order), [Amend](https://www.okx.com/docs-v5/en/#spread-trading-rest-api-amend-order) and [Cancel](https://www.okx.com/docs-v5/en/#spread-trading-rest-api-cancel-order) and their WebSocket counterparts ([Place](https://www.okx.com/docs-v5/en/#spread-trading-websocket-trade-api-ws-place-order), [Amend](https://www.okx.com/docs-v5/en/#spread-trading-websocket-trade-api-ws-amend-order), [Cancel](https://www.okx.com/docs-v5/en/#spread-trading-websocket-trade-api-ws-cancel-order)) require zero `code`, one row, zero `sCode` and a positive `ordId` string representable as `long`. WS also matches the message ID and operation. WS placement now sends `px` and `sz` as strings; amendments send `ordId` as a string.
+
+The reply must match the submitted `ordId`, otherwise the supplied `clOrdId`, and any amendment `reqId`. The WS Place example shows a blank client ID despite sending one; the field description promises an echo. A missing required echo is **unconfirmed**, not permission to repeat the order.
+
+Check `Success` before using `Data`. Rejections can lack IDs and carry a numeric item error even under envelope code zero. A mismatched row can remain available for investigation. An accepted amendment or cancellation is not final: check the order channel or query order status before retrying. The client does not replay the command.
+
 ## Example Calls
 
 ```csharp

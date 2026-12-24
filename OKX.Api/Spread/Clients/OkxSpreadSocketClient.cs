@@ -74,7 +74,8 @@ public class OkxSpreadSocketClient(OkxWebSocketApiClient root)
     /// <returns></returns>
     public async Task<CallResult<OkxSpreadOrderAmend>> AmendOrderAsync(OkxSpreadOrderAmendRequest request)
     {
-        var req = new OkxSocketRequest<OkxSpreadOrderAmendRequest>(_.RequestId().ToString(), OkxSocketOperation.SpreadAmendOrder, [request]);
+        if (request is null) throw new ArgumentNullException(nameof(request));
+        var req = new OkxSocketRequest<OkxSpreadOrderAmendRequest>(_.RequestId().ToString(), OkxSocketOperation.SpreadAmendOrder, [request with { }]);
         return await _.RootQueryAsync<OkxSpreadOrderAmend>(OkxSocketEndpoint.Business, req, true).ConfigureAwait(false);
     }
 
@@ -85,7 +86,8 @@ public class OkxSpreadSocketClient(OkxWebSocketApiClient root)
     /// <returns></returns>
     public async Task<CallResult<OkxSpreadOrderCancel>> CancelOrderAsync(OkxSpreadOrderCancelRequest request)
     {
-        var req = new OkxSocketRequest<OkxSpreadOrderCancelRequest>(_.RequestId().ToString(), OkxSocketOperation.SpreadCancelOrder, [request]);
+        if (request is null) throw new ArgumentNullException(nameof(request));
+        var req = new OkxSocketRequest<OkxSpreadOrderCancelRequest>(_.RequestId().ToString(), OkxSocketOperation.SpreadCancelOrder, [request with { }]);
         return await _.RootQueryAsync<OkxSpreadOrderCancel>(OkxSocketEndpoint.Business, req, true).ConfigureAwait(false);
     }
 

@@ -9,6 +9,7 @@ namespace OKX.Api.Spread;
 public record OkxSpreadOrderAmendRequest
 {
     [JsonProperty("ordId", NullValueHandling = NullValueHandling.Ignore)]
+    [JsonConverter(typeof(LongAsStringNullableConverter))]
     public long? OrderId { get; set; }
 
     [JsonProperty("clOrdId", NullValueHandling = NullValueHandling.Ignore)]

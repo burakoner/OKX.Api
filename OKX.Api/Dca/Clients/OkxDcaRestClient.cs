@@ -103,7 +103,8 @@ public class OkxDcaRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("tradeQuoteCcy", tradeQuoteCurrency);
         parameters.AddOptional("tag", OkxConstants.BrokerId);
 
-        return ProcessOneRequestAsync<OkxDcaOrderResponse>(GetUri("api/v5/tradingBot/dca/create"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxDcaOrderResponse>("api/v5/tradingBot/dca/create", parameters,
+            new(null, algoClientOrderId), ct);
     }
 
     /// <summary>
@@ -171,7 +172,8 @@ public class OkxDcaRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
             { "triggerParams", BodyArray(triggerParameters, trigger => trigger with { }, nameof(triggerParameters)) },
         };
 
-        return ProcessOneRequestAsync<OkxDcaOrderResponse>(GetUri("api/v5/tradingBot/dca/amend-order-algo"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxDcaOrderResponse>("api/v5/tradingBot/dca/amend-order-algo", parameters,
+            new(algoOrderId, null), ct);
     }
 
     /// <summary>
@@ -194,7 +196,8 @@ public class OkxDcaRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddEnum("algoOrdType", algoOrderType);
         parameters.AddEnum("stopType", stopType);
 
-        return ProcessOneRequestAsync<OkxDcaOrderResponse>(GetUri("api/v5/tradingBot/dca/stop"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxDcaOrderResponse>("api/v5/tradingBot/dca/stop", parameters,
+            new(algoOrderId, null), ct);
     }
 
     /// <summary>
@@ -345,7 +348,8 @@ public class OkxDcaRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("tradeQuoteCcy", tradeQuoteCurrency);
         parameters.AddOptional("tag", OkxConstants.BrokerId);
 
-        return ProcessOneRequestAsync<OkxDcaOrderResponse>(GetUri("api/v5/tradingBot/dca/orders/manual-buy"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxDcaOrderResponse>("api/v5/tradingBot/dca/orders/manual-buy", parameters,
+            new(algoOrderId, null), ct);
     }
 
     /// <summary>
@@ -368,7 +372,8 @@ public class OkxDcaRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         };
         parameters.AddEnum("algoOrdType", algoOrderType);
 
-        return ProcessOneRequestAsync<OkxDcaOrderResponse>(GetUri("api/v5/tradingBot/dca/settings/reinvestment"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxDcaOrderResponse>("api/v5/tradingBot/dca/settings/reinvestment", parameters,
+            new(algoOrderId, null), ct);
     }
 
     /// <summary>
@@ -391,7 +396,8 @@ public class OkxDcaRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         };
         parameters.AddEnum("algoOrdType", algoOrderType);
 
-        return ProcessOneRequestAsync<OkxDcaOrderResponse>(GetUri("api/v5/tradingBot/dca/settings/take-profit"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxDcaOrderResponse>("api/v5/tradingBot/dca/settings/take-profit", parameters,
+            new(algoOrderId, null), ct);
     }
 
     /// <summary>
@@ -462,7 +468,8 @@ public class OkxDcaRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
             { "amt", amount.ToOkxString() },
         };
 
-        return ProcessOneRequestAsync<OkxDcaOrderResponse>(GetUri("api/v5/tradingBot/dca/margin/add"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxDcaOrderResponse>("api/v5/tradingBot/dca/margin/add", parameters,
+            new(algoOrderId, null), ct);
     }
 
     /// <summary>
@@ -479,6 +486,7 @@ public class OkxDcaRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
             { "amt", amount.ToOkxString() },
         };
 
-        return ProcessOneRequestAsync<OkxDcaOrderResponse>(GetUri("api/v5/tradingBot/dca/margin/reduce"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxDcaOrderResponse>("api/v5/tradingBot/dca/margin/reduce", parameters,
+            new(algoOrderId, null), ct);
     }
 }

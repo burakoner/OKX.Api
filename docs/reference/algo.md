@@ -92,6 +92,12 @@ var stops = await api.Algo.GetOpenOrdersAsync(
 
 No other order-type combination is valid. History requires either `algoOrderState` (`Effective`, `Canceled`, or `Failed`) or `algoId`. Both query endpoints accept only SPOT, MARGIN, SWAP, and FUTURES instrument filters.
 
+## Place and amend acknowledgements
+
+[Place](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-place-algo-order) and [Amend](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-amend-algo-order) require zero `code`, exactly one row with zero `sCode` and a nonblank, nonzero string `algoId`. Placement preserves the exchange ID as text even outside the Int64 range. The expected client field is `algoClOrdId`, not deprecated `clOrdId`. Amend gives `algoId` priority over `algoClOrdId` and checks `reqId` independently when supplied.
+
+A rejection can omit IDs. An inconsistent or incomplete reply fails the call even if a readable row is retained in `Data`. Reconcile with the exchange before retrying; the client does not resubmit.
+
 ## Cancel algo orders
 
 [`CancelOrderAsync` and `CancelOrdersAsync`](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-cancel-algo-order) use the same signed `POST /api/v5/trade/cancel-algos` array. Send 1–10 unfilled orders. For each, supply `InstrumentId` and at least one of `AlgoOrderId` or [`AlgoClientOrderId`](https://www.okx.com/docs-v5/log_en/#2025-09-26). Both IDs are strings on the wire. OKX gives `algoId` priority when both are present. For a client ID alone, use a one-item batch.
