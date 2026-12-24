@@ -50,7 +50,7 @@ public record OkxTradeOrderAmendRequest
 
     /// <summary>
     /// New total target quantity, including any filled quantity; not the remaining unfilled quantity.
-    /// When provided for an RPI/ELP maker order, OKX rechecks the minimum USD notional and rejects below-threshold amendments with 54051.
+    /// When provided for an RPI maker order, OKX rechecks the minimum USD notional and rejects below-threshold amendments with 54051.
     /// A price-only amendment omitting newSz does not trigger this minimum-notional recheck.
     /// </summary>
     [JsonProperty("newSz", NullValueHandling = NullValueHandling.Ignore)]

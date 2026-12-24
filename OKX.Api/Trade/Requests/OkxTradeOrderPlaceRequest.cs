@@ -58,7 +58,7 @@ public record OkxTradeOrderPlaceRequest
     public OkxTradePositionSide PositionSide { get; set; }
 
     /// <summary>
-    /// Order type. RPI and legacy ELP maker orders are subject to a server-side minimum USD notional.
+    /// Order type. RPI maker orders are subject to a server-side minimum USD notional.
     /// Below-threshold orders are rejected with 54051; non-RPI taker orders are not subject to this minimum.
     /// </summary>
     [JsonProperty("ordType")]
@@ -150,9 +150,9 @@ public record OkxTradeOrderPlaceRequest
 
     /// <summary>
     /// Deprecated ELP-named alias for <see cref="RpiTakerAccess"/>.
-    /// If both fields are sent, RpiTakerAccess takes precedence.
+    /// Rejected before sending, including when false.
     /// </summary>
-    [Obsolete("Use RpiTakerAccess. OKX accepts isElpTakerAccess only through October 31, 2026.")]
+    [Obsolete("OKX retired isElpTakerAccess. Use RpiTakerAccess.")]
     [JsonProperty("isElpTakerAccess", NullValueHandling = NullValueHandling.Ignore)]
     public bool? IsElpTakerAccess { get; set; }
 
@@ -195,8 +195,21 @@ public record OkxTradeOrderPlaceRequest
 
     internal void Validate()
     {
+#pragma warning disable CS0618
+        ValidateRpiFields(OrderType, IsElpTakerAccess);
+#pragma warning restore CS0618
         ValidateSlippagePercentage(SlippagePercentage, nameof(SlippagePercentage));
         ValidateMutuallyExclusivePrices(Price, PriceUsd, PriceVolatility);
+    }
+
+    internal static void ValidateRpiFields(OkxTradeOrderType orderType, bool? isElpTakerAccess)
+    {
+#pragma warning disable CS0618
+        if (orderType == OkxTradeOrderType.EnhancedLiquidityProgramOrder)
+            throw new ArgumentException("OKX retired elp. Use RetailPriceImprovementOrder.", nameof(orderType));
+#pragma warning restore CS0618
+        if (isElpTakerAccess.HasValue)
+            throw new ArgumentException("OKX retired isElpTakerAccess. Use rpiTakerAccess.", nameof(isElpTakerAccess));
     }
 
     internal void ValidateRestPlace(bool allowSpeedBump)

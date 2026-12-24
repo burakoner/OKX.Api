@@ -63,18 +63,18 @@ public record OkxPublicInsuranceFundDetails
 
     /// <summary>
     /// Maximum insurance fund balance in the past eight hours
-    /// Deprecated by OKX and currently returned as an empty string
+    /// Removed by OKX. Historical values only.
     /// </summary>
-    [Obsolete("OKX has deprecated this field; it currently returns an empty string and is scheduled for removal.")]
+    [Obsolete("Removed by OKX. Historical values only.")]
     [JsonProperty("maxBal")]
     [JsonConverter(typeof(DecimalAsStringNullableConverter))]
     public decimal? MaximumBalance { get; set; }
 
     /// <summary>
     /// Timestamp when insurance fund balance reached maximum in the past eight hours, Unix timestamp format in milliseconds, e.g. 1597026383085
-    /// Deprecated by OKX and currently returned as an empty string
+    /// Removed by OKX. Historical values only.
     /// </summary>
-    [Obsolete("OKX has deprecated this field; it currently returns an empty string and is scheduled for removal.")]
+    [Obsolete("Removed by OKX. Historical values only.")]
     [JsonProperty("maxBalTs")]
     [JsonConverter(typeof(LongAsStringNullableConverter))]
     public long? MaximumBalanceTimestamp { get; set; }
@@ -91,7 +91,7 @@ public record OkxPublicInsuranceFundDetails
     /// Real-time insurance fund decline rate (compare balance and maxBal)
     /// Only applicable when type is adl
     /// </summary>
-    [Obsolete("OKX has deprecated this field; it currently returns an empty string and is scheduled for removal.")]
+    [Obsolete("Removed by OKX. Historical values only.")]
     [JsonProperty("decRate")]
     [JsonConverter(typeof(DecimalAsStringNullableConverter))]
     public decimal? DeclineRate { get; set; }
@@ -103,9 +103,9 @@ public record OkxPublicInsuranceFundDetails
     /// adl_end: ADL ends
     /// 
     /// When the rate and balance ADL are triggered at the same time, only bal_adl_start will be returned
-    /// Deprecated by OKX and currently returned as an empty string
+    /// Removed by OKX. Historical values only.
     /// </summary>
-    [Obsolete("OKX has deprecated this field; it currently returns an empty string and is scheduled for removal.")]
+    [Obsolete("Removed by OKX. Historical values only.")]
     [JsonProperty("adlType")]
     public string AdlType { get; set; } = string.Empty;
 

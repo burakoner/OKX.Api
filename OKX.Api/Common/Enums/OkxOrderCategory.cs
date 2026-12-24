@@ -52,4 +52,8 @@ public enum OkxOrderCategory : byte
     /// </summary>
     [Map("auto_conversion")]
     AutoConversion = 8,
+
+    /// <summary>Position close or open resulting from a corporate action. Response only.</summary>
+    [Map("rebase")]
+    Rebase = 9,
 }

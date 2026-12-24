@@ -215,19 +215,19 @@ public record OkxPublicInstrument
     /// 2: ELP is enabled for this symbol, and current users have permission to place ELP orders for it.
     /// It doesn't mean there will be ELP liquidity when elp is 1/2.
     /// </summary>
-    [Obsolete("Use RpiMakerPermission or EffectiveRpiMakerPermission. OKX accepts elp only through October 31, 2026.")]
+    [Obsolete("Use RpiMakerPermission or EffectiveRpiMakerPermission. ELP is for historical data only.")]
     [JsonProperty("elp")]
     public OkxPublicElpPermission? ElpMakerPermission { get; set; }
 
     /// <summary>
     /// RPI maker permission. Only returned by the private instruments endpoint.
-    /// ELP remains accepted by OKX as a temporary alias through October 31, 2026.
+    /// OKX retired the elp field.
     /// </summary>
     [JsonProperty("rpi")]
     public OkxPublicRpiPermission? RpiMakerPermission { get; set; }
 
     /// <summary>
-    /// Effective RPI maker permission. The current rpi field takes precedence over the temporary elp alias.
+    /// Effective RPI maker permission. The current rpi field takes precedence over the historical elp alias.
     /// </summary>
     [JsonIgnore]
     public OkxPublicRpiPermission? EffectiveRpiMakerPermission

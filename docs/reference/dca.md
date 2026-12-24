@@ -33,7 +33,7 @@ var cycles = await api.DCA.GetCyclesAsync(123456789);
 
 ### Strategy Operations
 
-- `ManualBuyAsync`
+- [ManualBuyAsync](https://www.okx.com/docs-v5/en/#order-book-trading-dca-trading-post-add-investment) accepts the optional order type (limit or market) and quote currency only for spot DCA. Omit both for contract DCA.
 - `AmendReinvestmentAsync`
 - `AmendTakeProfitAsync`
 - `GetPositionDetailsAsync`

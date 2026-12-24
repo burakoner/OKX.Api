@@ -3,8 +3,77 @@ namespace OKX.Api.Funding;
 /// <summary>
 /// OKX Rest Api Funding Account Client
 /// </summary>
-public class OkxFundingRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
+public class OkxFundingRestClient : OkxBaseRestClient
 {
+    private readonly FundingLogger _fundingLogger;
+
+    /// <summary>Create the funding client.</summary>
+    public OkxFundingRestClient(OkxRestApiClient root) : base(root)
+    {
+        _fundingLogger = new FundingLogger(root.Logger);
+        _logger = _fundingLogger;
+    }
+
+    // ApiSharp 4.5.1 can log complete headers, request bodies and raw responses.
+    // Keep suppression local to the Travel Rule async flow, including parsing errors.
+    private sealed class FundingLogger(ILogger inner) : ILogger
+    {
+        internal readonly AsyncLocal<bool> Sensitive = new();
+        public bool IsEnabled(LogLevel logLevel) => !Sensitive.Value && inner.IsEnabled(logLevel);
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull =>
+            Sensitive.Value ? null : inner.BeginScope(state);
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (!Sensitive.Value) inner.Log(level, id, state, exception, formatter);
+        }
+    }
+
+    private async Task<RestCallResult<List<T>>> SendTravelRuleAsync<T>(string endpoint, HttpMethod method,
+        CancellationToken ct, ParameterCollection? body = null) where T : class
+    {
+        var previous = _fundingLogger.Sensitive.Value;
+        _fundingLogger.Sensitive.Value = true;
+        try
+        {
+            return await ProcessListRequestAsync<T>(GetUri(endpoint), method, ct, signed: true, bodyParameters: body).ConfigureAwait(false);
+        }
+        finally
+        {
+            _fundingLogger.Sensitive.Value = previous;
+        }
+    }
+
+    /// <summary>Retrieve up to 50 deposits locked under the Travel Rule for the authenticated user.</summary>
+    public Task<RestCallResult<List<OkxFundingTravelRuleDeposit>>> GetLockedTravelRuleDepositsAsync(CancellationToken ct = default)
+        => SendTravelRuleAsync<OkxFundingTravelRuleDeposit>("api/v5/asset/travel-rule/get-locked", HttpMethod.Get, ct);
+
+    /// <summary>
+    /// Submit originator information using Withdraw permission. An already unlocked deposit also returns success.
+    /// A successful envelope without an affirmative result does not confirm release.
+    /// </summary>
+    public async Task<RestCallResult<OkxFundingTravelRuleUnlockResult>> UnlockTravelRuleDepositAsync(
+        string depositId, OkxFundingTravelRuleQuestionnaire questionnaire, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(depositId)) throw new ArgumentException("A deposit ID is required.", nameof(depositId));
+        if (questionnaire is null) throw new ArgumentNullException(nameof(questionnaire));
+        if (questionnaire.PersonType is not ("1" or "2") || questionnaire.WalletType is not ("exchange" or "private"))
+            throw new ArgumentException("Invalid person type or wallet type.", nameof(questionnaire));
+        if (questionnaire.WalletType == "exchange" && string.IsNullOrWhiteSpace(questionnaire.ExchangeId))
+            throw new ArgumentException("Supply the source exchange ID.", nameof(questionnaire));
+        if (questionnaire.ExchangeId == "0" && string.IsNullOrWhiteSpace(questionnaire.ExchangeName))
+            throw new ArgumentException("Supply the unlisted exchange name.", nameof(questionnaire));
+
+        var response = await SendTravelRuleAsync<OkxFundingTravelRuleUnlockResult>(
+            "api/v5/asset/travel-rule/unlock", HttpMethod.Post, ct,
+            new() { ["depId"] = depositId, ["questionnaire"] = questionnaire }).ConfigureAwait(false);
+        if (!response.Success)
+            return new(response.Request, response.Response, response.Raw ?? "", response.Error);
+        if (response.Data?.Count != 1 || response.Data[0]?.Result != true)
+            return new(response.Request, response.Response, response.Raw ?? "", new ServerError("OKX did not confirm Travel Rule deposit release."));
+
+        return new(response.Request, response.Response, response.Data[0], response.Raw ?? "", null);
+    }
+
     /// <summary>
     /// Retrieve a list of all currencies. Not all currencies can be traded. Currencies that have not been defined in ISO 4217 may use a custom symbol.
     /// </summary>

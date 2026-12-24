@@ -30,8 +30,8 @@ var leverage = await api.Account.GetLeverageAsync("BTC-USD-240628", OkxAccountMa
 var feeRates = await api.Account.GetFeeRatesAsync(OkxInstrumentType.Spot);
 var greeks = await api.Account.GetGreeksAsync();
 var mmp = await api.Account.GetMmpAsync("BTC-USDT");
-var glpToday = await api.Account.GetGlpTodayPerformanceAsync();
-var glpHistory = await api.Account.GetGlpHistoricalPerformanceAsync(OkxAccountGlpProgram.Spot);
+var programs = await api.Account.GetGlpV2OverviewAsync();
+var autoEarn = await api.Account.GetAutoEarnInfoAsync("USDT");
 ```
 
 Example configuration flow:
@@ -122,7 +122,24 @@ The registered endpoint guard allows 5 requests per 2 seconds within the configu
 - `GetMaximumWithdrawalsAsync`
 - `GetRiskStateAsync`
 
+### Directional limits and account settings
+
+- For FUTURES/SWAP in long/short mode, compare buy and sell capacity separately. [Maximum quantity](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-maximum-order-quantity) and [available amount](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-maximum-available-balance-equity) accept one to five comma-separated instruments of one type. Pass the intended position side for [leverage estimates](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-leverage-estimated-info). The legacy name `EstimatedMaximumBaseLoan` represents contracts for FUTURES/SWAP and base currency for MARGIN.
+- [GetConfigurationAsync](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-account-configuration) exposes `CorporateActionOrderMode` for splits and reverse splits. With `relist`, OKX cancels and replaces open limit orders at adjusted prices and sizes. With `cancel_only` there is no replacement. Missing values stay null. Read `Permissions` for the full comma-separated key permissions. The legacy enum only represents a single known permission.
+- [GetAutoEarnInfoAsync](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-auto-earn-info) returns fractional APR even if earn is off. A blank quota means unlimited and maps to null. The quota is shared across master and sub-accounts.
+- [GetLiquidityBoosterBudgetAsync](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-liquidity-booster-budget) requires a master key. The current UTC+8 month's budget and remaining amount are program-wide, updated hourly.
+
 ### Global Liquidity Program
+
+For GLP-A/B, start with [GetGlpV2OverviewAsync](https://www.okx.com/docs-v5/en/#overview-global-liquidity-program-glp-a-glp-b-get-glp-v2-overview). Use the returned business ID for [GetGlpV2AssessmentDetailsAsync](https://www.okx.com/docs-v5/en/#overview-global-liquidity-program-glp-a-glp-b-get-glp-v2-assessment-details) or [GetGlpV2PerformanceHistoryAsync](https://www.okx.com/docs-v5/en/#overview-global-liquidity-program-glp-a-glp-b-get-glp-v2-performance-history). IDs 14–16 are maker programs and 17–19 are taker programs, each in SPOT, FUT_NTO, PERP order. Sub-account keys resolve to the master. Missing shares stay null. Each path allows five calls per two seconds.
+
+[GLP-C](https://www.okx.com/docs-v5/en/#overview-global-liquidity-program-glp-c) requires a whitelisted account. Each endpoint allows five calls per second per user.
+
+- `GetGlpCEligibleInstrumentsAsync` and `GetGlpCEnrollmentStatisticsAsync` use SPOT or PERP. Identify instruments by type and ID together.
+- **EnrollGlpCInstrumentsAsync changes the entire participant's enrollment immediately.** It requires Trade permission. Withdrawal is unsupported. Even with `Success=true`, check both `EnrolledInstruments` and `FailedInstruments` against the requested set. Reconcile ambiguous results before taking further action.
+- `GetGlpCMinuteAssessmentAsync`, `GetGlpCHourlyInstrumentAssessmentAsync` and `GetGlpCHourlyAssessmentSummaryAsync` take inclusive UTC Unix milliseconds within the last 72 hours. Instrument code takes precedence over ID. Hourly summaries return SWAP for PERP. Treat in-progress hours as provisional and delayed data as unavailable.
+
+#### Deprecated GLP endpoints
 
 - `GetGlpTodayPerformanceAsync`
 - `GetGlpHistoricalPerformanceAsync`
@@ -133,7 +150,7 @@ These signed, read-only endpoints are available only to enrolled GLP accounts; w
 
 `GetGlpHistoricalPerformanceAsync` requires a program and returns newest-first daily rows. `begin` and `end` are inclusive Unix-millisecond filters interpreted by OKX as UTC+8 dates. Defaults are the first day of the current month and today; the default page size is 31 and the maximum is 100.
 
-Official contracts: [today performance](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-get-glp-today-performance) and [historical performance](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-get-glp-historical-performance).
+Legacy contracts are [today performance](https://www.okx.com/docs-v5/en/#overview-global-liquidity-program-deprecated-get-glp-today-performance) and [historical performance](https://www.okx.com/docs-v5/en/#overview-global-liquidity-program-deprecated-get-glp-historical-performance).
 
 ### Margin, Borrow, and Collateral
 
@@ -235,12 +252,12 @@ var borrowRepayHistory = await api.Account.GetBorrowRepayHistoryAsync(new OkxAcc
 ## Tips
 
 - Prefer request-model overloads when a call takes many optional filters.
-- `GetFeeRatesAsync` accepts `instId` only for SPOT/MARGIN and `instFamily` only for FUTURES/SWAP/OPTION; `groupId` cannot be combined with either selector. `feeGroup[].RpiMaker` is the current RPI rate, while `ElpMaker` preserves OKX's temporary alias and `EffectiveRpiMaker` reads either form. The deprecated root fee fields remain available for payload compatibility. OKX limits this endpoint to 5 requests per 2 seconds per User ID.
+- `GetFeeRatesAsync` accepts `instId` only for SPOT/MARGIN and `instFamily` only for FUTURES/SWAP/OPTION; `groupId` cannot be combined with either selector. `feeGroup[].RpiMaker` is the current RPI rate, while `ElpMaker` preserves OKX's historical alias and `EffectiveRpiMaker` reads either form. The deprecated root fee fields remain available for payload compatibility. OKX limits this endpoint to 5 requests per 2 seconds per User ID.
 - Maker/taker fee-rate signs follow OKX's contract: positive means rebate and negative means commission. Delivery and exercise rates use positive values for commission. Zero-fee trading is not reflected by this endpoint.
 - `GetPositionTiersAsync` returns all rows that OKX sends; do not assume a single result.
 - `PositionBuilderAsync` is useful for portfolio margin and delta-neutral tooling, not day-to-day spot usage.
 - Private `GetInstrumentsAsync` requires `seriesId` for EVENTS and `instFamily` for OPTION. A `FUTURES` query also returns Pre-market X-Perps as `RuleType = PreMarket`, changing to `XPerp` after conversion. SWAP/FUTURES responses expose both USD `maxPlatOILmt` and coin-denominated `maxPlatOICoinLmt`; OKX reports platform-limit opening rejections with error `54031`.
-- Private instruments may contain both the current `RpiMakerPermission` field and the deprecated `ElpMakerPermission` alias through October 31, 2026. Use `EffectiveRpiMakerPermission`: it gives `rpi` precedence when both are present and falls back to `elp` for transitional responses.
+- Private instruments expose `RpiMakerPermission`. `EffectiveRpiMakerPermission` prefers `rpi` and reads `elp` only for historical compatibility.
 - For SPOT, private `TradeQuoteCurrencyList` supplies the quote currencies allowed for the account; the public quote symbol alone is not an account permission. Instruments request/schema parity and the retained conservative per-type-throttling boundary are documented in the [catalog reference](./public.md#instrument-catalog-and-incremental-updates).
 - `MovePositionsAsync` requires a VIP6 master-account API key, different source and destination accounts under the same master account, a 1-to-32 character alphanumeric client ID, and at most 30 legs. Margin trading positions are unsupported; the current official contract supports TradeFi positions, including equity perpetuals/XPerp.
 - `AdjustDemoAccountBalanceAsync` is rejected locally unless `DemoTradingService` is enabled. It supports only BTC, ETH, USDT, and OKB; OKX validates the current precision for each currency server-side.

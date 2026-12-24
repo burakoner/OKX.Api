@@ -10,6 +10,25 @@ namespace OKX.Api.Public;
 /// </summary>
 public class OkxPublicRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 {
+    /// <summary>Retrieve underlying stock events by ticker or instrument. Check DataStatus for partial data and NextAfter for pagination.</summary>
+    public Task<RestCallResult<OkxPublicCorporateActions>> GetCorporateActionsAsync(
+        string? ticker = null, string? instrumentId = null, int? limit = null,
+        string? after = null, string? before = null, CancellationToken ct = default)
+    {
+        if (ticker != null && instrumentId != null) throw new ArgumentException("Ticker and instrument ID are mutually exclusive.");
+        if (ticker != null && string.IsNullOrWhiteSpace(ticker)) throw new ArgumentException("Invalid ticker.", nameof(ticker));
+        if (instrumentId != null && string.IsNullOrWhiteSpace(instrumentId)) throw new ArgumentException("Invalid instrument ID.", nameof(instrumentId));
+        limit?.ValidateIntBetween(nameof(limit), 1, 100);
+        var query = new ParameterCollection();
+        query.AddOptional("ticker", ticker);
+        query.AddOptional("instId", instrumentId);
+        query.AddOptional("limit", limit?.ToOkxString());
+        query.AddOptional("after", after);
+        query.AddOptional("before", before);
+        return ProcessOneRequestAsync<OkxPublicCorporateActions>(GetUri("api/v5/public/corporate-actions"), HttpMethod.Get, ct,
+            signed: false, queryParameters: query);
+    }
+
     #region Market Data Methods
     /// <summary>
     /// Retrieve the latest price snapshot, best bid/ask price, and trading volume in the last 24 hours.
@@ -1087,7 +1106,7 @@ public class OkxPublicRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
     }
 
     /// <summary>
-    /// Get security fund balance information.
+    /// Get security fund records for the last 30 days. Omit type to select all current types.
     /// </summary>
     /// <param name="instrumentType">Instrument type</param>
     /// <param name="type">Security fund entry type filter</param>
@@ -1119,7 +1138,7 @@ public class OkxPublicRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
         }, ct);
 
     /// <summary>
-    /// Get security fund balance information.
+    /// Get security fund records for the last 30 days. Omit type to select all current types.
     /// </summary>
     public Task<RestCallResult<List<OkxPublicInsuranceFund>>> GetInsuranceFundsAsync(OkxPublicInsuranceFundQueryRequest request, CancellationToken ct = default)
     {
@@ -1127,7 +1146,8 @@ public class OkxPublicRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
             throw new ArgumentNullException(nameof(request));
         if (request.InstrumentType.IsNotIn(OkxInstrumentType.Margin, OkxInstrumentType.Swap, OkxInstrumentType.Futures, OkxInstrumentType.Option))
             throw new ArgumentException("Instrument Type can be only Margin, Swap, Futures or Option.");
-        if (request.Type.HasValue && !Enum.IsDefined(typeof(OkxPublicInsuranceType), request.Type.Value))
+        if (request.Type is not (null or OkxPublicInsuranceType.All or OkxPublicInsuranceType.LiquidationBalanceDeposit
+            or OkxPublicInsuranceType.BankruptcyLoss or OkxPublicInsuranceType.Rebalance))
             throw new ArgumentOutOfRangeException(nameof(request.Type), request.Type.Value, "Unsupported security fund type.");
         if (request.InstrumentType == OkxInstrumentType.Margin)
         {
@@ -1147,7 +1167,8 @@ public class OkxPublicRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
 
         var parameters = new ParameterCollection();
         parameters.AddEnum("instType", request.InstrumentType);
-        parameters.AddOptionalEnum("type", request.Type);
+        if (request.Type != OkxPublicInsuranceType.All)
+            parameters.AddOptionalEnum("type", request.Type);
         parameters.AddOptional("instFamily", request.InstrumentFamily);
         parameters.AddOptional("ccy", request.Currency);
         parameters.AddOptional("after", request.After?.ToOkxString());

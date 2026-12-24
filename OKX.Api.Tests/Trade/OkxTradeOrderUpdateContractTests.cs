@@ -276,12 +276,43 @@ public class OkxTradeOrderUpdateContractTests
     [InlineData("delivery", OkxOrderCategory.Delivery, 6)]
     [InlineData("ddh", OkxOrderCategory.DDH, 7)]
     [InlineData("auto_conversion", OkxOrderCategory.AutoConversion, 8)]
+    [InlineData("rebase", OkxOrderCategory.Rebase, 9)]
     public void Category_MapsEveryCurrentValueAndPreservesExistingEnumNumbers(string wireValue, OkxOrderCategory expected, byte number)
     {
         var order = JsonConvert.DeserializeObject<OkxTradeOrder>($"{{\"category\":\"{wireValue}\"}}", SerializerOptions.WithConverters)!;
         Assert.Equal(expected, order.Category);
         Assert.Equal(number, (byte)expected);
         Assert.Equal(wireValue, JObject.FromObject(order, JsonSerializer.Create(SerializerOptions.WithConverters))["category"]!.Value<string>());
+    }
+
+    [Fact]
+    public async Task Rebase_PublishesTwoDistinctFilledOrdersWithoutTradeOrMakerTakerRole()
+    {
+        using var client = new RecordingClient();
+        var received = new List<OkxTradeOrder>();
+        await client.Trade.SubscribeToOrderUpdatesAsync(received.Add, OkxInstrumentType.Swap);
+        foreach (var id in new[] { "301", "302" })
+        {
+            var order = Order("limit", "filled");
+            order["ordId"] = id;
+            order["instType"] = "SWAP";
+            order["instId"] = "ZM-USDT-SWAP";
+            order["category"] = "rebase";
+            order["tradeId"] = "";
+            order["source"] = "";
+            order["execType"] = "";
+            order["clOrdId"] = "";
+            Assert.True(client.Publish(Push(order)));
+        }
+        Assert.Equal(2, received.Count);
+        Assert.NotEqual(received[0].OrderId, received[1].OrderId);
+        Assert.All(received, order =>
+        {
+            Assert.Equal(OkxOrderCategory.Rebase, order.Category);
+            Assert.Equal(OkxTradeOrderState.Filled, order.OrderState);
+            Assert.Null(order.TradeId);
+            Assert.Null(order.ExecutionType);
+        });
     }
 
     [Fact]

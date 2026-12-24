@@ -75,7 +75,6 @@ public class OkxAffiliateClientBehaviorTests
             PeriodType = OkxAffiliatePeriodType.Custom,
             Begin = recentBegin,
             End = recentEnd,
-            Keyword = "X2UWA2T89",
             CommissionCategory = OkxAffiliateCommissionCategory.Spot,
             OrderBy = OkxAffiliateSortField.Volume,
             OrderDirection = OkxAffiliateSortDirection.Ascending,
@@ -304,6 +303,85 @@ public class OkxAffiliateClientBehaviorTests
             Page = page,
             Limit = limit,
         }));
+        Assert.Empty(server.Requests);
+    }
+
+    [Theory]
+    [InlineData("123", true)]
+    [InlineData("", false)]
+    [InlineData("unknown", false)]
+    public async Task InviteeRelation_UsesOnlyOneUidAndReturnsServerResult(string uid, bool expected)
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["GET /api/v5/affiliate/invitee/relation"] = """{"code":"0","data":[{"isInvitedByMe":VALUE}]}""".Replace("VALUE", expected ? "true" : "false")
+        });
+        var result = await CreateClient(server).Affiliate.GetInviteeRelationAsync(uid);
+        Assert.True(result.Success, result.Error?.ToString());
+        Assert.Equal(expected, result.Data.IsInvitedByMe);
+        Assert.Equal("?uid=" + uid, GetDecodedQuery(server));
+        Assert.Contains("OK-ACCESS-SIGN", server.Requests[0].Headers.Keys);
+    }
+
+    [Theory]
+    [InlineData("""{"code":"0","data":[]}""")]
+    [InlineData("""{"code":"0","data":[{}]}""")]
+    public async Task InviteeRelation_RejectsIncompleteAnswers(string payload)
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["GET /api/v5/affiliate/invitee/relation"] = payload
+        });
+        var result = await CreateClient(server).Affiliate.GetInviteeRelationAsync("123");
+        Assert.False(result.Success);
+        Assert.Null(result.Data);
+    }
+
+    [Fact]
+    public async Task InviteeRelation_DoesNotTurnLookupFailuresIntoNegativeAnswers()
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["GET /api/v5/affiliate/invitee/relation"] = """{"code":"50030","msg":"permission","data":[]}"""
+        });
+        var result = await CreateClient(server).Affiliate.GetInviteeRelationAsync("123");
+        Assert.False(result.Success);
+        Assert.Equal(50030, result.Error?.Code);
+        Assert.Null(result.Data);
+    }
+
+    [Fact]
+    public async Task InviteeList_AcceptsImplicitCustomWindowAndThousandRowsWithoutKeyword()
+    {
+        using var server = CreateServer("/api/v5/affiliate/invitee/list", "invitee-list.json");
+        var affiliate = CreateClient(server).Affiliate;
+        var end = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var result = await affiliate.GetInviteesAsync(new() { Limit = 1000, Begin = end - 1000, End = end });
+        Assert.True(result.Success);
+        var query = GetDecodedQuery(server);
+        Assert.Contains("limit=1000", query);
+        Assert.Contains($"end={end}", query);
+        Assert.DoesNotContain("periodType", query);
+        Assert.DoesNotContain("keyword", query);
+    }
+
+    [Fact]
+    public async Task Affiliate_RejectsRemovedOrAmbiguousFiltersBeforeSending()
+    {
+        using var server = new LocalOkxRestServer(new());
+        var affiliate = CreateClient(server).Affiliate;
+#pragma warning disable CS0618
+        await Assert.ThrowsAsync<ArgumentException>(() => affiliate.GetInviteesAsync(new() { Keyword = "channel" }));
+#pragma warning restore CS0618
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => affiliate.GetInviteesAsync(new() { Limit = 1001 }));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => affiliate.GetInviteesAsync(new() { UserIds = [] }));
+        await Assert.ThrowsAsync<ArgumentException>(() => affiliate.GetInviteesAsync(new() { UserIds = ["1,2"] }));
+        await Assert.ThrowsAsync<ArgumentException>(() => affiliate.GetInviteesAsync(new() { Begin = 1 }));
+        await Assert.ThrowsAsync<ArgumentException>(() => affiliate.GetPerformanceSummaryAsync(new() { PeriodType = OkxAffiliatePeriodType.Custom }));
+        await Assert.ThrowsAsync<ArgumentException>(() => affiliate.GetPerformanceSummaryAsync(new() { End = 1 }));
+        await Assert.ThrowsAsync<ArgumentException>(() => affiliate.GetInviteesAsync(new() { PeriodType = OkxAffiliatePeriodType.Today, Begin = 1, End = 2 }));
+        await Assert.ThrowsAsync<ArgumentException>(() => affiliate.GetPerformanceSummaryAsync(new() { PeriodType = OkxAffiliatePeriodType.Total, Begin = 1, End = 2 }));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => affiliate.GetInviteesAsync(new() { Begin = 1, End = 2 }));
         Assert.Empty(server.Requests);
     }
 

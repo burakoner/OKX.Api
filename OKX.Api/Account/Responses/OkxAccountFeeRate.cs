@@ -134,7 +134,7 @@ public record OkxAccountFeeRateGroup
     public decimal Maker { get; set; }
 
     /// <summary>
-    /// Legacy ELP maker effective fee rate. Kept while OKX accepts the alias.
+    /// Legacy ELP maker effective fee rate. For historical data only.
     /// </summary>
     [JsonProperty("elpMaker"), JsonConverter(typeof(DecimalAsStringNullableConverter))]
     public decimal? ElpMaker { get; set; }
@@ -146,7 +146,7 @@ public record OkxAccountFeeRateGroup
     public decimal? RpiMaker { get; set; }
 
     /// <summary>
-    /// Effective RPI maker rate, falling back to the temporary ELP alias.
+    /// Effective RPI maker rate, falling back to the historical ELP alias.
     /// </summary>
     [JsonIgnore]
     public decimal? EffectiveRpiMaker => RpiMaker ?? ElpMaker;

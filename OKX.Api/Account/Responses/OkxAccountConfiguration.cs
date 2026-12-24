@@ -35,6 +35,14 @@ public record OkxAccountConfiguration
     [JsonProperty("acctStpMode")]
     public OkxSelfTradePreventionMode SelfTradePreventionMode { get; set; }
 
+    /// <summary>Split handling. relist replaces canceled limit orders at adjusted price and size, cancel_only does not replace them.</summary>
+    [JsonProperty("caOrdMode")]
+    public string? CorporateActionOrderMode { get; set; }
+
+    /// <summary>Deprecated Portfolio Margin risk offset setting.</summary>
+    [JsonProperty("spotOffsetType")]
+    public string? SpotOffsetType { get; set; }
+
     /// <summary>
     /// Position mode
     /// </summary>
@@ -144,10 +152,24 @@ public record OkxAccountConfiguration
     public string IpAddresses { get; set; } = string.Empty;
 
     /// <summary>
-    /// The permission of the urrent request API Key. read_only：Read only；trade ：Trade; withdraw: Withdraw
+    /// Comma-separated API key permissions. Preserve all reported values.
     /// </summary>
     [JsonProperty("perm")]
-    public OkxAccountApiKeyPermission ApiKeyPermission { get; set; }
+    public string Permissions { get; set; } = string.Empty;
+
+    /// <summary>Single permission for backwards compatibility. Returns zero for multiple or unknown permissions.</summary>
+    [JsonIgnore]
+    public OkxAccountApiKeyPermission ApiKeyPermission
+    {
+        get => Permissions switch
+        {
+            "read_only" => OkxAccountApiKeyPermission.ReadOnly,
+            "trade" => OkxAccountApiKeyPermission.Trade,
+            "withdraw" => OkxAccountApiKeyPermission.Withdraw,
+            _ => default
+        };
+        set => Permissions = MapConverter.GetString(value) ?? string.Empty;
+    }
 
     /// <summary>
     /// The margin ratio level of liquidation alert

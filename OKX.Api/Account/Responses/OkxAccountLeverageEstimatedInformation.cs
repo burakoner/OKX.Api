@@ -44,6 +44,7 @@ public record OkxAccountLeverageEstimatedInformation
     /// For MARGIN, it is the estimated maximum loan in base currency under the corresponding leverage
     /// For SWAP and FUTURES, it is the estimated maximum quantity of contracts that can be opened under the corresponding leverage
     /// </summary>
+    /// <remarks>For FUTURES/SWAP in long/short mode, the tier limit depends on posSide.</remarks>
     [JsonProperty("estMaxAmt")]
     public decimal? EstimatedMaximumBaseLoan { get; set; }
 

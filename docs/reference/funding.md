@@ -8,7 +8,7 @@ Official OKX docs: [Funding Account](https://www.okx.com/docs-v5/en/#funding-acc
 
 `api.Funding` covers balances, transfers, deposits, withdrawals, convert, fiat payment methods, monthly statements, and OKX buy/sell flows.
 
-All `Funding` methods are private and require credentials.
+Travel Rule operations require credentials. [GetExchangesAsync](https://www.okx.com/docs-v5/en/#funding-account-rest-api-get-exchange-list-public) provides the exchange IDs used in the questionnaire. This public lookup allows six requests per second per IP.
 
 ## Example Calls
 
@@ -38,6 +38,14 @@ var quote = await api.Funding.EstimateQuoteAsync(
     "BTC");
 ```
 
+## Travel Rule deposits
+
+[GetLockedTravelRuleDepositsAsync](https://www.okx.com/docs-v5/en/#funding-account-rest-api-get-locked-travel-rule-deposits) returns up to 50 locked deposits. [UnlockTravelRuleDepositAsync](https://www.okx.com/docs-v5/en/#funding-account-rest-api-unlock-travel-rule-deposit) is an explicit submission with **Withdraw** permission. Each endpoint allows three requests per second per user and IP.
+
+Supply the deposit ID and an `OkxFundingTravelRuleQuestionnaire` with verified originator data. Check the specific OKX entity's requirements. The client validates the basic person and wallet choices, including the exchange ID and the name for an unlisted exchange. OKX determines the additional identity fields required. Do not guess them or automatically resubmit on timeout.
+
+An affirmative result includes deposits already unlocked. An empty or negative result does not confirm release. Inspect errors 58385–58389 and reconcile uncertain outcomes. The client suppresses its SDK logs during these two calls. Never log the complete result, HTTP headers, request body, raw response or questionnaire. External HTTP logging and other signed requests still need separate protection.
+
 ## Method Catalog
 
 ### Balances and Valuation
@@ -58,6 +66,8 @@ var quote = await api.Funding.EstimateQuoteAsync(
 
 - `GetDepositAddressAsync`
 - `GetDepositHistoryAsync`
+- `GetLockedTravelRuleDepositsAsync`
+- `UnlockTravelRuleDepositAsync`
 - `WithdrawAsync`
 - `CancelWithdrawalAsync`
 - `GetWithdrawalHistoryAsync`

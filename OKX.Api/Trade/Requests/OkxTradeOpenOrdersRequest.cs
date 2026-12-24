@@ -10,6 +10,8 @@ public record OkxTradeOpenOrdersRequest
     public string? InstrumentId { get; set; }
     public string? InstrumentFamily { get; set; }
     public OkxTradeOrderType? OrderType { get; set; }
+    /// <summary>Multiple ordType values for one query. Mutually exclusive with OrderType.</summary>
+    public IEnumerable<OkxTradeOrderType>? OrderTypes { get; set; }
     public OkxTradeOrderState? State { get; set; }
     public long? After { get; set; }
     public long? Before { get; set; }

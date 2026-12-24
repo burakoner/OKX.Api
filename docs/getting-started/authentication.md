@@ -53,6 +53,8 @@ Typical public sections:
 
 ## Private Requests
 
+For [signed REST calls](https://www.okx.com/docs-v5/en/#overview-rest-authentication), the client uses UTC timestamps with millisecond precision and signs the HTTP method, path with query and exact body after the timestamp. Keep the host clock synchronized. Do not record request headers, raw bodies or complete call results. Verbose SDK and external HTTP logs can expose credentials and sensitive data.
+
 Private requests require credentials:
 
 ```csharp

@@ -81,7 +81,7 @@ public class OkxPublicOrderBookSocketContractTests
     }
 
     [Fact]
-    public void OrderBookTypes_MapCurrentRpiAndTemporaryElpChannels()
+    public void OrderBookTypes_MapCurrentRpiAndHistoricalElpChannels()
     {
         Assert.Equal("books-rpi", MapConverter.GetString(OkxOrderBookType.OrderBook_RPI));
 #pragma warning disable CS0618
@@ -91,6 +91,7 @@ public class OkxPublicOrderBookSocketContractTests
 
     [Theory]
     [InlineData(OkxOrderBookType.OrderBook, "books", false)]
+    [InlineData(OkxOrderBookType.BBO_RPI_TBT, "bbo-rpi-tbt", false)]
     [InlineData(OkxOrderBookType.OrderBook_RPI, "books-rpi", false)]
     [InlineData(OkxOrderBookType.OrderBook_50_l2_TBT, "books50-l2-tbt", true)]
     [InlineData(OkxOrderBookType.OrderBook_l2_TBT, "books-l2-tbt", true)]
@@ -128,8 +129,24 @@ public class OkxPublicOrderBookSocketContractTests
             client.Public.SubscribeToOrderBookAsync(_ => { }, [], OkxOrderBookType.OrderBook));
         await Assert.ThrowsAsync<ArgumentException>(() =>
             client.Public.SubscribeToOrderBookAsync(_ => { }, [" "], OkxOrderBookType.OrderBook));
+#pragma warning disable CS0618
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.Public.SubscribeToOrderBookAsync(_ => { }, "BTC-USDT", OkxOrderBookType.OrderBook_ELP));
+#pragma warning restore CS0618
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             client.Public.SubscribeToOrderBookAsync(_ => { }, ["BTC-USDT"], (OkxOrderBookType)byte.MaxValue));
+    }
+
+    [Fact]
+    public void RpiOnlyBbo_PreservesEmptySideAndMissingAction()
+    {
+        var json = """{"arg":{"channel":"bbo-rpi-tbt","instId":"BTC-USDT-SWAP"},"data":[{"asks":[],"bids":[["67858.1","1.2","0","2"]],"ts":"1792022400010","seqId":363996337}]}""";
+        var update = Newtonsoft.Json.JsonConvert.DeserializeObject<OkxSocketOrderBookUpdate>(json, SerializerOptions.WithConverters)!;
+        var book = Assert.Single(update.Data);
+        Assert.Empty(book.Asks);
+        Assert.Equal(1.2m, Assert.Single(book.Bids).Quantity);
+        Assert.Null(book.PreviousSequenceId);
+        Assert.Empty(update.Action);
     }
 
     private static OkxSocketOrderBookUpdate Deserialize(string fixtureName)

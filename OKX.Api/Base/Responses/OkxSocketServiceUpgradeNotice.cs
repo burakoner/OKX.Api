@@ -1,7 +1,7 @@
 namespace OKX.Api.Base;
 
 /// <summary>
-/// WebSocket service upgrade disconnect notice.
+/// WebSocket service upgrade or port retirement notice.
 /// </summary>
 public record OkxSocketServiceUpgradeNotice
 {
@@ -12,7 +12,7 @@ public record OkxSocketServiceUpgradeNotice
     public string Event { get; set; } = string.Empty;
 
     /// <summary>
-    /// Notice code. The service upgrade disconnect notice code is <c>64008</c>.
+    /// Code 64008 warns of a disconnect. Code 64010 warns about port 8443 and leaves the connection open.
     /// </summary>
     [JsonProperty("code")]
     public string Code { get; set; } = string.Empty;

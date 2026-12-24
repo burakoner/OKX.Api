@@ -190,6 +190,20 @@ public class OkxDcaClientBehaviorTests
     }
 
     [Fact]
+    public async Task ManualBuyAsync_RejectsUnsupportedOrderTypesAndContractSpotFieldsLocally()
+    {
+        using var server = CreateServer("/api/v5/tradingBot/dca/orders/manual-buy", "manual-buy-response.json");
+        var dca = CreateClient(server).DCA;
+        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+            dca.ManualBuyAsync(456, OkxDcaAlgoOrderType.SpotDca, 42000m, 100m, OkxTradeOrderType.RetailPriceImprovementOrder));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+            dca.ManualBuyAsync(456, OkxDcaAlgoOrderType.ContractDca, 42000m, 100m, OkxTradeOrderType.LimitOrder));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+            dca.ManualBuyAsync(456, OkxDcaAlgoOrderType.ContractDca, 42000m, 100m, tradeQuoteCurrency: "USDT"));
+        Assert.Empty(server.Requests);
+    }
+
+    [Fact]
     public async Task ManualBuyAsync_SendsExpectedBody()
     {
         using var server = CreateServer("/api/v5/tradingBot/dca/orders/manual-buy", "manual-buy-response.json");

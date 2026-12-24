@@ -6,7 +6,7 @@
 public enum OkxPublicInsuranceType : byte
 {
     /// <summary>
-    /// All
+    /// All current types. The client omits the type filter.
     /// </summary>
     [Map("all")]
     All = 1,
@@ -23,17 +23,21 @@ public enum OkxPublicInsuranceType : byte
     [Map("bankruptcy_loss")]
     BankruptcyLoss = 3,
 
+    /// <summary>Signed daily net transfer between the security fund and other platform accounts.</summary>
+    [Map("rebalance")]
+    Rebalance = 6,
+
     /// <summary>
-    /// Platform revenue. Deprecated by OKX and currently returns empty values.
+    /// Platform revenue. Removed by OKX. Historical values only.
     /// </summary>
-    [Obsolete("OKX has deprecated platform_revenue; it currently returns empty values and is scheduled for removal.")]
+    [Obsolete("OKX has deprecated platform_revenue. Removed from the current API.")]
     [Map("platform_revenue")]
     PlatformRevenue = 4,
 
     /// <summary>
-    /// ADL history. Deprecated by OKX and currently returns empty values.
+    /// ADL history. Removed by OKX. Historical values only.
     /// </summary>
-    [Obsolete("OKX has deprecated adl; it currently returns empty values and is scheduled for removal.")]
+    [Obsolete("OKX has deprecated adl. Removed from the current API.")]
     [Map("adl")]
     Adl = 5,
 }

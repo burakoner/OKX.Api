@@ -117,7 +117,7 @@ public record OkxAffiliateInvitee
     public string Region { get; set; } = string.Empty;
     
     /// <summary>
-    /// Affiliate invite code that the invitee registered/recalled via
+    /// Attributed invite channel name, falling back to its ID. Empty when there is no attributed channel.
     /// </summary>
     [JsonProperty("affiliateCode")]
     public string AffiliateCode { get; set; } = string.Empty;

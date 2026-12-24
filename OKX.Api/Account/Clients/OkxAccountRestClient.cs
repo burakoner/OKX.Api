@@ -6,7 +6,7 @@ namespace OKX.Api.Account;
 /// <summary>
 /// OKX Trading Account Rest Api Client
 /// </summary>
-public class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
+public partial class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 {
     private static readonly IReadOnlyDictionary<string, decimal> DemoBalanceIncreaseLimits =
         new Dictionary<string, decimal>(StringComparer.Ordinal)
@@ -40,7 +40,7 @@ public class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestClient(roo
     }
 
     /// <summary>
-    /// Retrieve the latest daily and month-to-date Global Liquidity Program performance snapshot.
+    /// Legacy daily and month-to-date GLP snapshot, deprecated by OKX. See GetGlpV2OverviewAsync for current programs.
     /// Only enrolled GLP accounts can use this endpoint. A sub-account resolves to its master account.
     /// </summary>
     /// <param name="ct">Cancellation Token</param>
@@ -53,7 +53,7 @@ public class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestClient(roo
             signed: true);
 
     /// <summary>
-    /// Retrieve daily Global Liquidity Program performance, newest first.
+    /// Legacy daily GLP performance, deprecated by OKX. GetGlpV2PerformanceHistoryAsync provides weekly assessments.
     /// Only enrolled GLP accounts can use this endpoint. A sub-account resolves to its master account.
     /// </summary>
     /// <param name="program">GLP business line</param>
@@ -451,6 +451,24 @@ public class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestClient(roo
         return ProcessOneRequestAsync<OkxDownloadLink>(GetUri("api/v5/account/bills-history-archive"), HttpMethod.Get, ct, true, queryParameters: parameters);
     }
 
+    /// <summary>Current auto earn APR and shared quota, including currencies for which auto earn is off.</summary>
+    public Task<RestCallResult<List<OkxAccountAutoEarnInfo>>> GetAutoEarnInfoAsync(
+        string? currency = null, OkxAccountAutoEarnType? earnType = null, CancellationToken ct = default)
+    {
+        if (currency != null && string.IsNullOrWhiteSpace(currency)) throw new ArgumentException("Invalid currency.", nameof(currency));
+        if (earnType.HasValue && !Enum.IsDefined(typeof(OkxAccountAutoEarnType), earnType.Value))
+            throw new ArgumentOutOfRangeException(nameof(earnType));
+        var query = new ParameterCollection();
+        query.AddOptional("ccy", currency);
+        query.AddOptionalEnum("earnType", earnType);
+        return ProcessListRequestAsync<OkxAccountAutoEarnInfo>(GetUri("api/v5/account/auto-earn-info"), HttpMethod.Get, ct,
+            signed: true, queryParameters: query);
+    }
+
+    /// <summary>Master key only. Shared Liquidity Booster program budgets for the current UTC+8 month, updated hourly.</summary>
+    public Task<RestCallResult<List<OkxAccountLiquidityBoosterBudget>>> GetLiquidityBoosterBudgetAsync(CancellationToken ct = default)
+        => ProcessListRequestAsync<OkxAccountLiquidityBoosterBudget>(GetUri("api/v5/account/liquidity-booster-budget"), HttpMethod.Get, ct, signed: true);
+
     /// <summary>
     /// Retrieve current account configuration.
     /// </summary>
@@ -568,10 +586,17 @@ public class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestClient(roo
         return ProcessListRequestAsync<OkxAccountLeverage>(GetUri("api/v5/account/set-leverage"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
     }
 
+    private static void ValidateSizeInstruments(string instrumentId)
+    {
+        var ids = instrumentId?.Split(',');
+        if (ids is null || ids.Length > 5 || ids.Any(string.IsNullOrWhiteSpace))
+            throw new ArgumentException("Supply one to five comma-separated instrument IDs.", nameof(instrumentId));
+    }
+
     /// <summary>
-    /// The maximum quantity to buy or sell. It corresponds to the "sz" from placement.
+    /// Maximum placement size. FUTURES/SWAP long/short mode uses distinct long and short limits. Cross derivatives in Portfolio Margin are unsupported.
     /// </summary>
-    /// <param name="instrumentId">Instrument ID</param>
+    /// <param name="instrumentId">One to five comma-separated instruments of the same type.</param>
     /// <param name="tradeMode">Trade Mode</param>
     /// <param name="currency">Currency</param>
     /// <param name="price">Price</param>
@@ -590,6 +615,7 @@ public class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestClient(roo
         OkxTradeEventOutcome? outcome = null,
         CancellationToken ct = default)
     {
+        ValidateSizeInstruments(instrumentId);
         var parameters = new ParameterCollection
         {
             { "instId", instrumentId }
@@ -624,6 +650,7 @@ public class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestClient(roo
         string? tradeQuoteCurrency = null,
         CancellationToken ct = default)
     {
+        ValidateSizeInstruments(instrumentId);
         var parameters = new ParameterCollection
         {
             { "instId", instrumentId }
@@ -699,7 +726,7 @@ public class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestClient(roo
     /// <param name="leverage">Leverage</param>
     /// <param name="instrumentId">Instrument ID，e.g. BTC-USDT</param>
     /// <param name="currency">Currency used for margin, e.g. BTC</param>
-    /// <param name="positionSide">posSide</param>
+    /// <param name="positionSide">For long/short mode, specify Long or Short for the corresponding position tier.</param>
     /// <param name="ct">Cancellation Token</param>
     /// <returns></returns>
     public Task<RestCallResult<List<OkxAccountLeverageEstimatedInformation>>> GetLeverageEstimatedInformationAsync(
@@ -711,6 +738,12 @@ public class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestClient(roo
         OkxTradePositionSide? positionSide = null,
         CancellationToken ct = default)
     {
+        if (instrumentType is not (OkxInstrumentType.Margin or OkxInstrumentType.Swap or OkxInstrumentType.Futures))
+            throw new ArgumentOutOfRangeException(nameof(instrumentType));
+        if (marginMode is not (OkxAccountMarginMode.Cross or OkxAccountMarginMode.Isolated))
+            throw new ArgumentOutOfRangeException(nameof(marginMode));
+        if ((instrumentType != OkxInstrumentType.Margin || marginMode == OkxAccountMarginMode.Isolated) && string.IsNullOrWhiteSpace(instrumentId))
+            throw new ArgumentException("Instrument ID is required.", nameof(instrumentId));
         var parameters = new ParameterCollection
         {
             { "lever", leverage.ToOkxString() }

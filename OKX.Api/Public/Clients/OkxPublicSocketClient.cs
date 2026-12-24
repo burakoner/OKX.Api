@@ -170,7 +170,7 @@ public class OkxPublicSocketClient(OkxWebSocketApiClient root)
     /// Use books for 400 depth levels, books5 for 5 depth levels, bbo-tbt for 1 depth level, books50-l2-tbt for 50 depth levels, and books-l2-tbt for 400 depth levels.
     /// books-rpi contains consolidated organic and currently tradeable RPI depth; hidden RPI is excluded by OKX.
     /// It sends a 400-level initial snapshot and 100 ms incremental updates, using seqId/prevSeqId without checksum.
-    /// books-elp is deprecated in favor of books-rpi and is not equivalent to the tradeable consolidated feed.
+    /// bbo-rpi-tbt sends one-level RPI-only snapshots including hidden orders every 10 ms on change. Either side may be empty.
     /// books: 400 depth levels will be pushed in the initial full snapshot. Incremental data will be pushed every 100 ms when there is change in order book.
     /// books5: 5 depth levels will be pushed every 100 ms when there is change in order book.
     /// bbo-tbt, books50-l2-tbt, and books-l2-tbt push every 10 ms when there is change in order book.
@@ -188,7 +188,7 @@ public class OkxPublicSocketClient(OkxWebSocketApiClient root)
     /// Use books for 400 depth levels, books5 for 5 depth levels, bbo-tbt for 1 depth level, books50-l2-tbt for 50 depth levels, and books-l2-tbt for 400 depth levels.
     /// books-rpi contains consolidated organic and currently tradeable RPI depth; hidden RPI is excluded by OKX.
     /// It sends a 400-level initial snapshot and 100 ms incremental updates, using seqId/prevSeqId without checksum.
-    /// books-elp is deprecated in favor of books-rpi and is not equivalent to the tradeable consolidated feed.
+    /// bbo-rpi-tbt sends one-level RPI-only snapshots including hidden orders every 10 ms on change. Either side may be empty.
     /// books: 400 depth levels will be pushed in the initial full snapshot. Incremental data will be pushed every 100 ms when there is change in order book.
     /// books5: 5 depth levels will be pushed every 100 ms when there is change in order book.
     /// bbo-tbt, books50-l2-tbt, and books-l2-tbt push every 10 ms when there is change in order book.
@@ -227,6 +227,10 @@ public class OkxPublicSocketClient(OkxWebSocketApiClient root)
         if (!Enum.IsDefined(typeof(OkxOrderBookType), orderBookType))
             throw new ArgumentOutOfRangeException(nameof(orderBookType), orderBookType, "Unknown order book type");
 
+#pragma warning disable CS0618
+        if (orderBookType == OkxOrderBookType.OrderBook_ELP)
+            throw new ArgumentException("OKX retired books-elp. Choose consolidated OrderBook_RPI or RPI-only BBO_RPI_TBT.", nameof(orderBookType));
+#pragma warning restore CS0618
         var channel = MapConverter.GetString(orderBookType)!;
         var arguments = instrumentIds
             .Select(x => string.IsNullOrWhiteSpace(x)

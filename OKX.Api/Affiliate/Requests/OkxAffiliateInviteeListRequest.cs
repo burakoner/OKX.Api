@@ -8,19 +8,20 @@ public record OkxAffiliateInviteeListRequest
     /// <summary>One-based page number.</summary>
     public int Page { get; set; } = 1;
 
-    /// <summary>Items per page, from 1 through 100.</summary>
+    /// <summary>Items per page, from 1 through 1000. Defaults to 100.</summary>
     public int Limit { get; set; } = 100;
 
-    /// <summary>Statistics window.</summary>
+    /// <summary>Omit for a custom window with both bounds, or lifetime statistics without bounds.</summary>
     public OkxAffiliatePeriodType? PeriodType { get; set; }
 
-    /// <summary>Inclusive custom-window start, as a Unix timestamp in milliseconds.</summary>
+    /// <summary>Unix milliseconds. The UTC calendar date is included and time of day is ignored.</summary>
     public long? Begin { get; set; }
 
-    /// <summary>Inclusive custom-window end, as a Unix timestamp in milliseconds.</summary>
+    /// <summary>Unix milliseconds. The UTC calendar date is included even at midnight.</summary>
     public long? End { get; set; }
 
-    /// <summary>Search by UID or channel name.</summary>
+    /// <summary>Removed by OKX. Supplying this parameter rejects the request before sending.</summary>
+    [Obsolete("Use UserIds for exact UID lookup. Channel search is no longer supported.")]
     public string? Keyword { get; set; }
 
     /// <summary>Commission calculation category.</summary>

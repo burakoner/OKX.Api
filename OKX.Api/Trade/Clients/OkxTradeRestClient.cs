@@ -10,7 +10,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// For leading contracts, this endpoint supports placement, but can't close positions.
     /// While the contract cool-off period is active, OKX rejects non-reduce-only SWAP and FUTURES orders with error 54094.
     /// Reduce-only orders remain allowed.
-    /// OKX rejects below-minimum RPI/ELP maker notionals with 54051; no local notional calculation or automatic resizing is performed.
+    /// OKX rejects below-minimum RPI maker notionals with 54051; no local notional calculation or automatic resizing is performed.
     /// </summary>
     /// <param name="instrumentId">Instrument ID</param>
     /// <param name="tradeMode">Trade mode
@@ -41,7 +41,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// 
     /// <param name="tradeQuoteCurrency">SPOT trading quote currency, selected from the account's tradeQuoteCcyList. Omission uses the server's instId quote currency; BTC-USDC defaults to USDC. Explicitly pass USD to retain USD trading after migration, if supported by the account.</param>
     /// <param name="priceAmendType">Price Amend Type</param>
-    /// <param name="isElpTakerAccess">Deprecated ELP-named alias for rpiTakerAccess. Accepted by OKX through October 31, 2026.</param>
+    /// <param name="isElpTakerAccess">Retired by OKX. Leave null and use rpiTakerAccess.</param>
     /// <param name="outcome">Event contract outcome side. Only applicable and required for EVENTS.</param>
     /// <param name="attachedAlgoOrders">Attached TP/SL or trailing stop order information</param>
     /// <param name="ct">Cancellation Token</param>
@@ -76,6 +76,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         bool? rpiPriceRound = null,
         decimal? slippagePercentage = null)
     {
+        OkxTradeOrderPlaceRequest.ValidateRpiFields(orderType, isElpTakerAccess);
         OkxTradeOrderPlaceRequest.ValidateSlippagePercentage(slippagePercentage, nameof(slippagePercentage));
         OkxTradeOrderPlaceRequest.ValidateMutuallyExclusivePrices(price, priceUsd, priceVolatility);
 
@@ -100,7 +101,6 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("tradeQuoteCcy", tradeQuoteCurrency);
         parameters.AddOptional("slippagePct", slippagePercentage?.ToOkxString());
         parameters.AddOptionalEnum("stpMode", selfTradePreventionMode);
-        parameters.AddOptional("isElpTakerAccess", isElpTakerAccess);
         parameters.AddOptional("rpiTakerAccess", rpiTakerAccess);
         parameters.AddOptional("rpiPxRound", rpiPriceRound);
         parameters.AddOptionalEnum("outcome", outcome);
@@ -116,7 +116,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <remarks>The order will be associated with the broker identifier specified by the API. Ensure that all
     /// required fields in the orderRequest are set according to OKX API requirements. While the contract cool-off
     /// period is active, OKX rejects non-reduce-only SWAP and FUTURES orders with error 54094; reduce-only orders remain allowed.
-    /// Below-minimum RPI/ELP maker notionals are rejected server-side with 54051; the wrapper does not resize or retry the order.</remarks>
+    /// Below-minimum RPI maker notionals are rejected server-side with 54051; the wrapper does not resize or retry the order.</remarks>
     /// <param name="orderRequest">The order details to be submitted. Cannot be null.</param>
     /// <param name="ct">A cancellation token that can be used to cancel the operation.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains a RestCallResult with the response
@@ -143,7 +143,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <summary>
     /// Place orders in batches. Maximum 20 orders can be placed at a time. Request parameters should be passed in the form of an array.
     /// During an active contract cool-off period, inspect each response item for error 54094 on non-reduce-only SWAP and FUTURES orders.
-    /// Inspect every item's ErrorCode, including RPI/ELP minimum-notional rejection 54051.
+    /// Inspect every item's ErrorCode, including RPI minimum-notional rejection 54051.
     /// Aggregate errors 1/2 retain per-order Data even when Success is false; never blindly resend the whole batch.
     /// </summary>
     /// <param name="orders">Orders</param>
@@ -208,7 +208,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 
     /// <summary>
     /// Amend an incomplete order.
-    /// For RPI/ELP makers, newQuantity triggers the server's minimum-notional recheck (54051); price-only amendments do not.
+    /// For RPI makers, newQuantity triggers the server's minimum-notional recheck (54051); price-only amendments do not.
     /// </summary>
     /// <param name="instrumentId">Instrument ID</param>
     /// <param name="orderId">Order ID</param>
@@ -273,7 +273,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 
     /// <summary>
     /// Amend incomplete orders in batches. Maximum 20 orders can be amended at a time. Request parameters should be passed in the form of an array.
-    /// RPI/ELP maker amendments containing newSz are rechecked against the server-side minimum notional (54051).
+    /// RPI maker amendments containing newSz are rechecked against the server-side minimum notional (54051).
     /// Inspect every item's ErrorCode. Aggregate errors 1/2 retain per-order Data even when Success is false.
     /// </summary>
     /// <param name="orders">Orders</param>
@@ -402,6 +402,9 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         string? clientOrderId = null,
         CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(instrumentId)) throw new ArgumentException("Instrument ID is required.", nameof(instrumentId));
+        if (!orderId.HasValue && string.IsNullOrWhiteSpace(clientOrderId))
+            throw new ArgumentException("Supply an order ID or client order ID.");
         var parameters = new ParameterCollection {
             {"instId", instrumentId },
         };
@@ -419,8 +422,8 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <param name="instrumentFamily">Instrument family</param>
     /// <param name="orderType">Order Type</param>
     /// <param name="state">State</param>
-    /// <param name="after">Pagination of data to return records later than the requested ordId</param>
-    /// <param name="before">Pagination of data to return records earlier than the requested ordId</param>
+    /// <param name="after">Pagination of data to return records earlier than the requested ordId</param>
+    /// <param name="before">Pagination of data to return records newer than the requested ordId</param>
     /// <param name="limit">Number of results per request. The maximum is 100; the default is 100.</param>
     /// <param name="ct">Cancellation Token</param>
     /// <returns></returns>
@@ -461,7 +464,9 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptionalEnum("instType", request.InstrumentType);
         parameters.AddOptional("instFamily", request.InstrumentFamily);
         parameters.AddOptional("instId", request.InstrumentId);
-        parameters.AddOptionalEnum("ordType", request.OrderType);
+        parameters.AddOptional("ordType", OrderTypeFilter(request.OrderType, request.OrderTypes));
+        if (request.State is not (null or OkxTradeOrderState.Live or OkxTradeOrderState.PartiallyFilled))
+            throw new ArgumentException("Only live or partially filled orders can be pending.", nameof(request));
         parameters.AddOptionalEnum("state", request.State);
         parameters.AddOptional("after", request.After?.ToOkxString());
         parameters.AddOptional("before", request.Before?.ToOkxString());
@@ -479,10 +484,10 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <param name="orderType">Order Type</param>
     /// <param name="state">State</param>
     /// <param name="category">Category</param>
-    /// <param name="after">Pagination of data to return records later than the requested order id</param>
-    /// <param name="before">Pagination of data to return records earlier than the requested order id</param>
+    /// <param name="after">Pagination of data to return records earlier than the requested order id</param>
+    /// <param name="before">Pagination of data to return records newer than the requested order id</param>
     /// <param name="begin">Filter with a begin timestamp. Unix timestamp format in milliseconds, e.g. 1597026383085</param>
-    /// <param name="end">Filter with a begin timestamp. Unix timestamp format in milliseconds, e.g. 1597026383085</param>
+    /// <param name="end">Filter with an end timestamp. Unix timestamp format in milliseconds, e.g. 1597026383085</param>
     /// <param name="limit">Number of results per request. The maximum is 100; the default is 100.</param>
     /// <param name="ct">Cancellation Token</param>
     /// <returns></returns>
@@ -530,7 +535,8 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddEnum("instType", request.InstrumentType.Value);
         parameters.AddOptional("instFamily", request.InstrumentFamily);
         parameters.AddOptional("instId", request.InstrumentId);
-        parameters.AddOptionalEnum("ordType", request.OrderType);
+        parameters.AddOptional("ordType", OrderTypeFilter(request.OrderType, request.OrderTypes));
+        ValidateHistoryFilters(request);
         parameters.AddOptionalEnum("state", request.State);
         parameters.AddOptionalEnum("category", request.Category);
         parameters.AddOptional("after", request.After?.ToOkxString());
@@ -543,7 +549,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     }
 
     /// <summary>
-    /// Retrieve the completed order data of the last 3 months, and the incomplete orders that have been canceled are only reserved for 2 hours.
+    /// Completed orders for the last three months. Canceled orders without fills are excluded.
     /// </summary>
     /// <param name="instrumentType">Instrument Type</param>
     /// <param name="instrumentId">Instrument ID</param>
@@ -551,10 +557,10 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <param name="orderType">Order Type</param>
     /// <param name="state">State</param>
     /// <param name="category">Category</param>
-    /// <param name="after">Pagination of data to return records later than the requested order id</param>
-    /// <param name="before">Pagination of data to return records earlier than the requested order id</param>
+    /// <param name="after">Pagination of data to return records earlier than the requested order id</param>
+    /// <param name="before">Pagination of data to return records newer than the requested order id</param>
     /// <param name="begin">Filter with a begin timestamp. Unix timestamp format in milliseconds, e.g. 1597026383085</param>
-    /// <param name="end">Filter with a begin timestamp. Unix timestamp format in milliseconds, e.g. 1597026383085</param>
+    /// <param name="end">Filter with an end timestamp. Unix timestamp format in milliseconds, e.g. 1597026383085</param>
     /// <param name="limit">Number of results per request. The maximum is 100; the default is 100.</param>
     /// <param name="ct">Cancellation Token</param>
     /// <returns></returns>
@@ -602,7 +608,8 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddEnum("instType", request.InstrumentType.Value);
         parameters.AddOptional("instFamily", request.InstrumentFamily);
         parameters.AddOptional("instId", request.InstrumentId);
-        parameters.AddOptionalEnum("ordType", request.OrderType);
+        parameters.AddOptional("ordType", OrderTypeFilter(request.OrderType, request.OrderTypes));
+        ValidateHistoryFilters(request);
         parameters.AddOptionalEnum("state", request.State);
         parameters.AddOptionalEnum("category", request.Category);
         parameters.AddOptional("after", request.After?.ToOkxString());
@@ -614,18 +621,41 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         return ProcessListRequestAsync<OkxTradeOrder>(GetUri("api/v5/trade/orders-history-archive"), HttpMethod.Get, ct, signed: true, queryParameters: parameters);
     }
 
+    private static string? OrderTypeFilter(OkxTradeOrderType? single, IEnumerable<OkxTradeOrderType>? multiple)
+    {
+        if (single is null && multiple is null) return null;
+        if (single.HasValue && multiple != null) throw new ArgumentException("Use either OrderType or OrderTypes.");
+        var types = multiple?.ToArray() ?? [single!.Value];
+        if (types.Length == 0) throw new ArgumentException("Supply at least one order type.", nameof(multiple));
+        foreach (var type in types)
+        {
+            if (!Enum.IsDefined(typeof(OkxTradeOrderType), type)) throw new ArgumentOutOfRangeException(nameof(type));
+            OkxTradeOrderPlaceRequest.ValidateRpiFields(type, null);
+        }
+        return string.Join(",", types.Select(type => MapConverter.GetString(type)));
+    }
+
+    private static void ValidateHistoryFilters(OkxTradeOrderQueryRequest request)
+    {
+        if (request.State is not (null or OkxTradeOrderState.Canceled or OkxTradeOrderState.Filled or OkxTradeOrderState.MmpCanceled))
+            throw new ArgumentException("Unsupported order history state.", nameof(request));
+        if (request.Category is not (null or OkxOrderCategory.TWAP or OkxOrderCategory.ADL or OkxOrderCategory.FullLiquidation
+            or OkxOrderCategory.PartialLiquidation or OkxOrderCategory.Delivery or OkxOrderCategory.DDH))
+            throw new ArgumentException("Unsupported order history category filter.", nameof(request));
+    }
+
     /// <summary>
-    /// Retrieve recently-filled transaction details in the last 3 day.
+    /// Retrieve recently-filled transaction details in the last 3 days.
     /// </summary>
     /// <param name="instrumentType">Instrument Type</param>
     /// <param name="instrumentId">Instrument ID</param>
     /// <param name="instrumentFamily">Instrument family</param>
     /// <param name="orderId">Order ID</param>
     /// <param name="transactionType">Transaction type</param>
-    /// <param name="after">Pagination of data to return records later than the requested <see cref="OkxTradeTransaction.BillId"/></param>
-    /// <param name="before">Pagination of data to return records earlier than the requested <see cref="OkxTradeTransaction.BillId"/></param>
+    /// <param name="after">Pagination of data to return records earlier than the requested <see cref="OkxTradeTransaction.BillId"/></param>
+    /// <param name="before">Pagination of data to return records newer than the requested <see cref="OkxTradeTransaction.BillId"/></param>
     /// <param name="begin">Filter with a begin timestamp. Unix timestamp format in milliseconds, e.g. 1597026383085</param>
-    /// <param name="end">Filter with a begin timestamp. Unix timestamp format in milliseconds, e.g. 1597026383085</param>
+    /// <param name="end">Filter with an end timestamp. Unix timestamp format in milliseconds, e.g. 1597026383085</param>
     /// <param name="limit">Number of results per request. The maximum is 100; the default is 100.</param>
     /// <param name="ct">Cancellation Token</param>
     /// <returns></returns>
@@ -689,10 +719,10 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <param name="instrumentFamily">Instrument family</param>
     /// <param name="orderId">Order ID</param>
     /// <param name="transactionType">Transaction type</param>
-    /// <param name="after">Pagination of data to return records later than the requested <see cref="OkxTradeTransaction.BillId"/></param>
-    /// <param name="before">Pagination of data to return records earlier than the requested <see cref="OkxTradeTransaction.BillId"/></param>
+    /// <param name="after">Pagination of data to return records earlier than the requested <see cref="OkxTradeTransaction.BillId"/></param>
+    /// <param name="before">Pagination of data to return records newer than the requested <see cref="OkxTradeTransaction.BillId"/></param>
     /// <param name="begin">Filter with a begin timestamp. Unix timestamp format in milliseconds, e.g. 1597026383085</param>
-    /// <param name="end">Filter with a begin timestamp. Unix timestamp format in milliseconds, e.g. 1597026383085</param>
+    /// <param name="end">Filter with an end timestamp. Unix timestamp format in milliseconds, e.g. 1597026383085</param>
     /// <param name="limit">Number of results per request. The maximum is 100; the default is 100.</param>
     /// <param name="ct">Cancellation Token</param>
     /// <returns>RestCallResult containing enumerable OkxTransaction list</returns>
@@ -1039,6 +1069,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         if (!request.TradeMode.HasValue) throw new ArgumentException("TradeMode is required.", nameof(request));
         if (!request.OrderSide.HasValue) throw new ArgumentException("OrderSide is required.", nameof(request));
         if (!request.OrderType.HasValue) throw new ArgumentException("OrderType is required.", nameof(request));
+        OkxTradeOrderPlaceRequest.ValidateRpiFields(request.OrderType.Value, null);
         if (!request.Size.HasValue) throw new ArgumentException("Size is required.", nameof(request));
         var instrumentId = request.InstrumentId!;
 

@@ -1,5 +1,26 @@
 # Maintenance Execution Contract
 
+## December 24, 2026 refresh
+
+Source baseline `1dd5dd0` (5.6.1001). Compare [current OKX contracts](https://www.okx.com/docs-v5/en/) with the [change log](https://www.okx.com/docs-v5/log_en/), including entries added behind the previous cutoff. Work in small verified groups and review the forward scope before packaging locally.
+
+| Discovery | Work | Status |
+| --- | --- | --- |
+| Sep 29, Nov 26 | GLP v2 and GLP-C, including object envelopes and partial enrollment | Complete |
+| Oct 27, Nov 5, Dec 23 | RPI feed, retirement of outbound ELP, fees and instruments, WebSocket notice | Complete |
+| Nov 11, 12, 19, 24 | Directional quantities, corporate actions, Travel Rule, auto earn | Complete |
+| Dec 1, 7, 22 | Security fund, liquidity budget, Affiliate validation and relation, account configuration | Complete |
+| Dec 16 and upcoming | Review SBE, split records and Signal Clone | Split fixtures pass. See watch items for exclusions |
+| Review | Revisit remaining differences, offline suite and both targets, package verification | Complete locally |
+
+The review added signed-request verification and the public Travel Rule exchange lookup limit. The previous timestamp repeated seconds after the decimal point. A loopback test reproduced this and now verifies the [REST signature](https://www.okx.com/docs-v5/en/#overview-rest-authentication-signature) against captured GETs with and without parameters, concurrent requests and a UTF-8 JSON POST. Each request uses its own HMAC. [ApiSharp 4.5.1](https://github.com/burakoner/ApiSharp/blob/310244c1e66a632f17dece27973fb614aaa9bb7c/ApiSharp/RestApiClient.cs) can log headers and bodies. Suppression is scoped to the two Travel Rule calls, not external logging, caller-visible metadata or all authenticated requests.
+
+The [Travel Rule table](https://www.okx.com/docs-v5/en/#funding-account-rest-api-unlock-travel-rule-deposit) lists nationality for natural persons but its example omits it. Supply verified entity-specific data. The wrapper does not infer identity or account mode. Similarly, the [leverage table](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-leverage-estimated-info) conditionally requires currency although its isolated example omits it. Account-dependent conditions remain server-enforced. Keep existing broker attribution on DCA and order placement. The DCA request table does not list the broker tag. WS attached-algo support remains unconfirmed. Transport limits apply to a local limiter instance. Order details conservatively share one budget across instrument IDs and option families. Instruments retain the combined budget recorded below.
+
+Local build 5.6.1224 adds 15 REST operations. All 841 offline tests passed (802 at baseline). The Release solution, including examples and netstandard2.0/2.1, built without warnings or errors. Verified the package version and both target DLL/XML pairs against build outputs. No real account, order, enrollment, deposit, public release or push was involved.
+
+## Previous cycle — October 1, 2026
+
 [Docs Home](./index.md) | [Changelog](./changelog/2026.md)
 
 Baseline: OKX changelog synchronized through **2026-08-06**; package version **5.6.808**. Catch-up assessment: **2026-10-01**. This is a living execution contract, not a frozen instruction list.
@@ -165,7 +186,7 @@ Final code/docs look-back retained the pinned SDK lifecycle, per-channel wire di
 
 ## Operational Watch Items
 
-- **October 31:** [8443 shutdown](https://www.okx.com/en-us/help/okx-websocket-port-8443-discontinuation-announcement). Built-in URLs will use 443; applications overriding URLs must migrate separately.
-- **October 31:** Legacy ELP naming transition ends according to the July 28 changelog. Keep current RPI names primary and reassess compatibility aliases against current docs; do not remove public aliases blindly.
-- SBE trading/private-channel support is announced for later rollout. Track separately from this JSON-wrapper catch-up; do not expand implementation scope without agreement.
-- An old SignalClone upcoming entry remains unconfirmed by a matching current endpoint section. Treat it as unresolved discovery, not an implementable contract.
+- **December 29, 2026** — Recheck the [scheduled split records](https://www.okx.com/docs-v5/log_en/) after rollout. Response parsing is ready. Do not expect WS fills or a historical backfill.
+- **January 11, 2027** — The December 23 [port revision](https://www.okx.com/docs-v5/log_en/) supersedes the October deadline. Check custom public internet and Colo URLs. Built-in URLs already use 443.
+- [SBE order entry and private data](https://www.okx.com/docs-v5/en/#order-book-trading-sbe-integration) launched on December 16. Binary schemas and connection handling require a separate implementation decision. The JSON client does not implement SBE.
+- The upcoming Signal Clone entry still has no matching `create-sgl-link` section in the current main API reference. Recheck before implementing.

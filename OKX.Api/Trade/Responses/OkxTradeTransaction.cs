@@ -21,7 +21,7 @@ public record OkxTradeTransaction
     /// Unique identifier of the last trade associated with this transaction.
     /// </summary>
     /// <remarks>
-    /// For certain categories such as partial_liquidation, full_liquidation, or adl, the value is "0".
+    /// Liquidation, ADL and corporate action fills may have negative IDs. Reconcile with order and bill IDs.
     /// </remarks>
     [JsonProperty("tradeId")]
     public long? TradeId { get; set; }
@@ -55,6 +55,10 @@ public record OkxTradeTransaction
     /// </summary>
     [JsonProperty("subType")]
     public OkxAccountBillSubType TransactionType { get; set; }
+
+    /// <summary>Order tag.</summary>
+    [JsonProperty("tag")]
+    public string Tag { get; set; } = string.Empty;
 
     /// <summary>
     /// The price at which the last fill occurred.
@@ -137,7 +141,15 @@ public record OkxTradeTransaction
     /// Not applicable to system orders such as ADL and liquidation.
     /// </remarks>
     [JsonProperty("execType")]
-    public OkxTradeOrderRole OrderFlowType { get; set; }
+    public OkxTradeOrderRole? ExecutionType { get; set; }
+
+    /// <summary>Legacy role. Zero indicates no known role. Use ExecutionType for system transactions.</summary>
+    [JsonIgnore]
+    public OkxTradeOrderRole OrderFlowType
+    {
+        get => ExecutionType.GetValueOrDefault();
+        set => ExecutionType = value;
+    }
 
     /// <summary>
     /// The currency in which the transaction fee is paid.

@@ -26,7 +26,7 @@ Default production and demo URLs use `wss://` on port **443**, without an explic
 - Production: `wss://ws.okx.com/ws/v5/public`, `/ws/v5/private`, and `/ws/v5/business`.
 - Demo: `wss://wspap.okx.com/ws/v5/public`, `/ws/v5/private`, and `/ws/v5/business`.
 
-OKX's [September 30, 2026 migration announcement](https://www.okx.com/en-us/help/okx-websocket-port-8443-discontinuation-announcement) confirms that port 443 already works and that port **8443 stops accepting connections on October 31, 2026**. Only the port changes; hosts, paths, authentication, and REST endpoints remain unchanged. The latest announcement takes precedence over the older `:8443` examples still present in the main API guide at the time of this update.
+The [December 23 revision](https://www.okx.com/docs-v5/log_en/) sets the end of port **8443** for **January 11, 2027** on both public internet and Colo. Keep the same host and path. A [64010 notification](https://www.okx.com/docs-v5/en/#overview-websocket-notification) on a legacy connection raises `PortRetirementNotice` and leaves the connection open. It does not raise `ServiceUpgradeNotice` (64008) or trigger a reconnect.
 
 If your application replaces the `OkxAddress.Default` or `OkxAddress.Demo` WebSocket addresses, remove `:8443` from those custom URLs too. The wrapper does not rewrite custom addresses or reconnect existing application sessions as part of this change.
 
@@ -84,7 +84,7 @@ The follow-up after the 5.6.820 review checkpoint, included in the 5.6.826 sourc
 
 Login failures return their documented numeric codes/raw responses, including `event:error / 60009`. Authentication-specific errors are handled only in the authentication wait; unidentified generic request/subscription errors are not inferred to be login failures from their message text.
 
-The [approved safety follow-up](../maintenance-plan.md#websocket-safety-follow-up--2026-10-01) closes expired/terminal login callbacks, so late replies cannot change their completed outcome or the wrapper's public `IsAuthendicated` flag. That legacy flag is still client-level, not a per-connection readiness/disconnect signal. No SDK authentication/lifecycle redesign, login retry, or trading replay is added. Rebuild from the updated source; previously built/installed 5.6.930 packages do not establish that this unreleased follow-up is present.
+The [approved safety follow-up](../maintenance-plan.md#websocket-safety-follow-up--2026-10-01) closes expired/terminal login callbacks, so late replies cannot change their completed outcome or the wrapper's public `IsAuthendicated` flag. That legacy flag is still client-level, not a per-connection readiness/disconnect signal. No SDK authentication/lifecycle redesign, login retry, or trading replay is added. The fixes are included in the 5.6.1224 build.
 
 OKX's [channel connection limit](https://www.okx.com/docs-v5/en/#overview-websocket-connection-count-limit) is 30 connections per affected channel per sub-account. `ChannelConnectionCount` reports both counts and limit errors. A limit error can arrive **after** successful subscription acknowledgement and terminate that channel subscription. This event is notification only: it does not automatically reconnect, restore subscriptions, update the returned subscription object's lifecycle, or retry orders.
 

@@ -63,7 +63,7 @@ public enum OkxTradeOrderType : byte
     /// Deprecated Enhanced Liquidity Program order alias.
     /// Use <see cref="RetailPriceImprovementOrder"/>.
     /// </summary>
-    [Obsolete("Use RetailPriceImprovementOrder. OKX accepts ordType=elp only through October 31, 2026.")]
+    [Obsolete("Historical read compatibility only. Use RetailPriceImprovementOrder for placement.")]
     [Map("elp")]
     EnhancedLiquidityProgramOrder = 10,
 

@@ -331,6 +331,10 @@ public class OkxDcaRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         string? tradeQuoteCurrency = null,
         CancellationToken ct = default)
     {
+        if (orderType is not (null or OkxTradeOrderType.LimitOrder or OkxTradeOrderType.MarketOrder))
+            throw new ArgumentOutOfRangeException(nameof(orderType), "Spot DCA supports only limit and market orders.");
+        if (algoOrderType != OkxDcaAlgoOrderType.SpotDca && (orderType.HasValue || tradeQuoteCurrency != null))
+            throw new ArgumentException("Order type and trade quote currency apply only to spot DCA.");
         var parameters = new ParameterCollection {
             { "algoId", algoOrderId.ToOkxString() },
             { "price", price.ToOkxString() },

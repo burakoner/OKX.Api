@@ -64,6 +64,17 @@ public class OkxAffiliateRestClient(OkxRestApiClient root) : OkxBaseRestClient(r
         return ProcessOneRequestAsync<OkxAffiliateInvitee>(GetUri("api/v5/affiliate/invitee/detail"), HttpMethod.Get, ct, signed: true, queryParameters: parameters);
     }
 
+    /// <summary>Check one public UID for a current direct invite relationship. Empty or unknown UIDs can return false. Check Success for lookup failures.</summary>
+    public async Task<RestCallResult<OkxAffiliateInviteeRelation>> GetInviteeRelationAsync(string uid, CancellationToken ct = default)
+    {
+        if (uid is null) throw new ArgumentNullException(nameof(uid));
+        var result = await ProcessOneRequestAsync<OkxAffiliateInviteeRelation>(GetUri("api/v5/affiliate/invitee/relation"), HttpMethod.Get, ct,
+            signed: true, queryParameters: new() { ["uid"] = uid }).ConfigureAwait(false);
+        if (result.Success && result.Data == null)
+            return new(result.Request, result.Response, result.Raw ?? "", new ServerError("OKX returned no invitee relationship result."));
+        return result;
+    }
+
     /// <summary>
     /// Get a paginated list of affiliate invitees with current filters and statistics.
     /// </summary>
@@ -74,32 +85,34 @@ public class OkxAffiliateRestClient(OkxRestApiClient root) : OkxBaseRestClient(r
         CancellationToken ct = default)
     {
         request ??= new OkxAffiliateInviteeListRequest();
-        ValidatePagination(request.Page, request.Limit, nameof(request));
+#pragma warning disable CS0618
+        if (request.Keyword != null)
+            throw new ArgumentException("OKX removed keyword. Supply UserIds for exact UID lookup.", nameof(request));
+#pragma warning restore CS0618
+        ValidatePagination(request.Page, request.Limit, nameof(request), 1000);
         ValidatePeriod(request.PeriodType, request.Begin, request.End, NinetyDaysInMilliseconds, nameof(request));
         ValidateOptionalEnum(request.CommissionCategory, nameof(request.CommissionCategory));
         ValidateOptionalEnum(request.OrderBy, nameof(request.OrderBy));
         ValidateOptionalEnum(request.OrderDirection, nameof(request.OrderDirection));
         ValidateOptionalEnum(request.KycStatus, nameof(request.KycStatus));
         ValidateInclusiveRangePair(request.JoinTimeBegin, request.JoinTimeEnd, NinetyDaysInMilliseconds, "joinTimeBegin and joinTimeEnd", nameof(request));
-        if (request.PeriodType == OkxAffiliatePeriodType.Custom)
-            ValidateRecentStart(request.Begin, "begin", nameof(request));
+        ValidateRecentStart(request.Begin, "begin", nameof(request));
         ValidateRecentStart(request.JoinTimeBegin, "joinTimeBegin", nameof(request));
 
         List<string>? userIds = null;
         if (request.UserIds is not null)
         {
             userIds = request.UserIds.ToList();
-            if (userIds.Count > 100)
-                throw new ArgumentOutOfRangeException(nameof(request), userIds.Count, "At most 100 invitee UIDs can be requested.");
-            if (userIds.Any(string.IsNullOrWhiteSpace))
-                throw new ArgumentException("Invitee UIDs cannot contain empty values.", nameof(request));
+            if (userIds.Count is < 1 or > 100)
+                throw new ArgumentOutOfRangeException(nameof(request), userIds.Count, "Supply 1 to 100 invitee UIDs.");
+            if (userIds.Any(id => string.IsNullOrWhiteSpace(id) || id.Contains(",")))
+                throw new ArgumentException("Supply each invitee UID separately without empty values.", nameof(request));
         }
 
         var parameters = CreatePaginationParameters(request.Page, request.Limit);
         parameters.AddOptionalEnum("periodType", request.PeriodType);
         parameters.AddOptional("begin", request.Begin?.ToOkxString());
         parameters.AddOptional("end", request.End?.ToOkxString());
-        parameters.AddOptional("keyword", request.Keyword);
         parameters.AddOptionalEnum("commissionCategory", request.CommissionCategory);
         parameters.AddOptionalEnum("orderBy", request.OrderBy);
         parameters.AddOptionalEnum("orderDir", request.OrderDirection);
@@ -201,12 +214,12 @@ public class OkxAffiliateRestClient(OkxRestApiClient root) : OkxBaseRestClient(r
             { "limit", limit.ToOkxString() },
         };
 
-    private static void ValidatePagination(int page, int limit, string parameterName)
+    private static void ValidatePagination(int page, int limit, string parameterName, int maximum = 100)
     {
         if (page < 1)
             throw new ArgumentOutOfRangeException(parameterName, page, "Page must be at least 1.");
-        if (limit is < 1 or > 100)
-            throw new ArgumentOutOfRangeException(parameterName, limit, "Page size must be between 1 and 100.");
+        if (limit < 1 || limit > maximum)
+            throw new ArgumentOutOfRangeException(parameterName, limit, $"Page size must be between 1 and {maximum}.");
     }
 
     private static void ValidatePeriod(
@@ -217,8 +230,10 @@ public class OkxAffiliateRestClient(OkxRestApiClient root) : OkxBaseRestClient(r
         string parameterName)
     {
         ValidateOptionalEnum(periodType, nameof(periodType));
-        if (periodType != OkxAffiliatePeriodType.Custom)
-            return;
+        if (periodType == OkxAffiliatePeriodType.Custom && (!begin.HasValue || !end.HasValue))
+            throw new ArgumentException("Custom statistics require begin and end.", parameterName);
+        if (periodType.HasValue && periodType != OkxAffiliatePeriodType.Custom && (begin.HasValue || end.HasValue))
+            throw new ArgumentException("Preset statistics windows cannot include begin or end.", parameterName);
 
         ValidateInclusiveRangePair(begin, end, maximumRange, "begin and end", parameterName);
     }

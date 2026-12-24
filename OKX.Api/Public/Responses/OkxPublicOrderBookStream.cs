@@ -42,7 +42,7 @@ public record OkxPublicOrderBookStream
 
     /// <summary>
     /// Deprecated checksum. For books, books-l2-tbt, and books50-l2-tbt this field remains present but is fixed to zero.
-    /// It is absent from books5, bbo-tbt, books-elp, and books-rpi. Use sequence IDs to verify continuity.
+    /// It is absent from books5, bbo-tbt, bbo-rpi-tbt, and books-rpi. Use sequence IDs to verify continuity.
     /// </summary>
     [Obsolete("OKX no longer supports checksum validation. Use PreviousSequenceId and SequenceId.")]
     [JsonProperty("checksum")]

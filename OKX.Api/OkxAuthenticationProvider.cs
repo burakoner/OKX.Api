@@ -2,14 +2,8 @@
 
 internal class OkxAuthenticationProvider : AuthenticationProvider
 {
-    private readonly HMACSHA256 encryptor;
-
     public OkxAuthenticationProvider(OkxApiCredentials credentials) : base(credentials ?? new OkxApiCredentials("", "", ""))
     {
-        //if (credentials is null || credentials.Secret is null || credentials.PassPhrase is null)
-        //    throw new ArgumentException("No valid API credentials provided. Key, Secret and PassPhrase needed.");
-
-        encryptor = new HMACSHA256(Encoding.ASCII.GetBytes(credentials?.Secret.GetString() ?? ""));
     }
 
     public override void AuthenticateRestApi(RestApiClient apiClient, Uri uri, HttpMethod method, bool signed, ArraySerialization serialization, SortedDictionary<string, object> query, SortedDictionary<string, object> body, string bodyContent, SortedDictionary<string, string> headers)
@@ -34,9 +28,10 @@ internal class OkxAuthenticationProvider : AuthenticationProvider
         uri = uri.SetParameters(query, serialization);
 
         // Signature
-        // var time = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.sssZ");
-        var time = GetTimestamp(apiClient).ToString("yyyy-MM-ddTHH:mm:ss.sssZ");
-        var signtext = time + method.Method.ToUpper() + uri.PathAndQuery.Trim('?') + bodyContent;
+        var time = GetTimestamp(apiClient).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        var signtext = time + method.Method.ToUpperInvariant() + uri.PathAndQuery + bodyContent;
+        // HMAC instances carry mutable state. Parallel requests must not share one.
+        using var encryptor = new HMACSHA256(Encoding.UTF8.GetBytes(Credentials.Secret.GetString()));
         var signature = Base64Encode(encryptor.ComputeHash(Encoding.UTF8.GetBytes(signtext)));
 
         // Headers

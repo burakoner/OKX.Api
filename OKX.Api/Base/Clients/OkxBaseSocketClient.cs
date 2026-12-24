@@ -6,6 +6,7 @@
 public abstract class OkxBaseSocketClient : WebSocketApiClient
 {
     private const string ServiceUpgradeNoticeHandler = "service-upgrade-notice";
+    private const string PortRetirementNoticeHandler = "port-retirement-notice";
     private const string ChannelConnectionCountHandler = "channel-connection-count";
     private const string SubscriptionAcknowledgementHandler = "subscription-acknowledgement";
     private readonly AsyncLocal<UnsubscribeConfirmation?> _unsubscribeConfirmation = new();
@@ -25,6 +26,9 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
     /// Raised when OKX reports that a public, private, or business WebSocket connection will close for a service upgrade.
     /// </summary>
     public event Action<OkxSocketServiceUpgradeNotice>? ServiceUpgradeNotice;
+
+    /// <summary>Port 8443 retirement warning (64010). The connection stays open.</summary>
+    public event Action<OkxSocketServiceUpgradeNotice>? PortRetirementNotice;
 
     /// <summary>
     /// Raised for server channel connection counts and connection-limit termination notices.
@@ -66,6 +70,7 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
 
         SetDataInterpreter(DecompressData, null);
         AddGenericHandler(ServiceUpgradeNoticeHandler, HandleServiceUpgradeNotice);
+        AddGenericHandler(PortRetirementNoticeHandler, HandleServiceUpgradeNotice);
         AddGenericHandler(ChannelConnectionCountHandler, HandleChannelConnectionCount);
         // Intermediate ACKs keep their pending request open and must not become unhandled-message warnings.
         AddGenericHandler(SubscriptionAcknowledgementHandler,
@@ -423,10 +428,10 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
                 && ((string?)message["event"] == "channel-conn-count"
                     || (string?)message["event"] == "channel-conn-count-error");
 
-        return identifier == ServiceUpgradeNoticeHandler
+        return identifier is ServiceUpgradeNoticeHandler or PortRetirementNoticeHandler
             && message.Type == JTokenType.Object
             && (string?)message["event"] == "notice"
-            && (string?)message["code"] == "64008";
+            && (string?)message["code"] == (identifier == ServiceUpgradeNoticeHandler ? "64008" : "64010");
     }
 
     /// <inheritdoc />
@@ -573,13 +578,13 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
         var result = Deserialize<OkxSocketServiceUpgradeNotice>(message.JsonData);
         if (!result)
         {
-            Logger.Log(LogLevel.Warning, $"Failed to deserialize service upgrade notice: {result.Error}. Data: {message.JsonData}");
+            Logger.Log(LogLevel.Warning, $"Failed to deserialize WebSocket notice: {result.Error}. Data: {message.JsonData}");
             return;
         }
 
-        Logger.Log(LogLevel.Warning, $"WebSocket connection {result.Data.ConnectionId} will close for an OKX service upgrade: {result.Data.Message}");
+        Logger.Log(LogLevel.Warning, $"WebSocket connection {result.Data.ConnectionId} notice {result.Data.Code}: {result.Data.Message}");
 
-        var handlers = ServiceUpgradeNotice;
+        var handlers = result.Data.Code == "64010" ? PortRetirementNotice : ServiceUpgradeNotice;
         if (handlers is null)
             return;
 
@@ -591,7 +596,7 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
             }
             catch (Exception exception)
             {
-                Logger.LogError(exception, "A service upgrade notice handler failed");
+                Logger.LogError(exception, "A WebSocket notice handler failed");
             }
         }
     }

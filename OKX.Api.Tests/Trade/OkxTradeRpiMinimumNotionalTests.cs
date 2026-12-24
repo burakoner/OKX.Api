@@ -274,15 +274,11 @@ public class OkxTradeRpiMinimumNotionalTests
 
     [Theory]
     [InlineData("rpi")]
-    [InlineData("elp")]
     [InlineData("limit")]
-    public async Task SocketPlacement_ForwardsMakerAliasesAndNonMakerTakerAccessWithoutLocalNotionalCheck(string orderType)
+    public async Task SocketPlacement_ForwardsMakerAndNonMakerTakerAccessWithoutLocalNotionalCheck(string orderType)
     {
         using var client = new QueryClient { Response = SocketEnvelope(false, false, 0, Item(false)) };
-#pragma warning disable CS0618 // Verify the officially accepted transition alias.
-        var type = orderType == "rpi" ? OkxTradeOrderType.RetailPriceImprovementOrder
-            : orderType == "elp" ? OkxTradeOrderType.EnhancedLiquidityProgramOrder : OkxTradeOrderType.LimitOrder;
-#pragma warning restore CS0618
+        var type = orderType == "rpi" ? OkxTradeOrderType.RetailPriceImprovementOrder : OkxTradeOrderType.LimitOrder;
         var original = PlaceRequest() with { OrderType = type, RpiTakerAccess = orderType == "limit" };
         var result = await client.Trade.PlaceOrderAsync(original);
         Assert.True(result.Success);
@@ -294,6 +290,27 @@ public class OkxTradeRpiMinimumNotionalTests
         Assert.Equal(orderType == "limit", payload["rpiTakerAccess"]?.Value<bool>());
         Assert.Equal(0.001m, original.Size);
         Assert.Equal(100m, original.Price);
+    }
+
+    [Fact]
+    public async Task RetiredElp_RejectsWholeBatchBeforeAnyPlacement()
+    {
+        using var client = new QueryClient { Response = SocketEnvelope(false, false, 0, Item(false)) };
+        using var server = new LocalOkxRestServer(new());
+        var rest = new OkxRestApiClient(new OkxRestApiOptions { AutoTimestamp = false, BaseAddress = server.BaseAddress });
+        var valid = PlaceRequest() with { InstrumentId = "BTC-USDT" };
+#pragma warning disable CS0618
+        var maker = valid with { OrderType = OkxTradeOrderType.EnhancedLiquidityProgramOrder };
+        var taker = valid with { IsElpTakerAccess = false, RpiTakerAccess = true };
+#pragma warning restore CS0618
+        await Assert.ThrowsAsync<ArgumentException>(() => client.Trade.PlaceOrderAsync(maker));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.Trade.PlaceOrdersAsync([valid, taker]));
+        await Assert.ThrowsAsync<ArgumentException>(() => rest.Trade.PlaceOrderAsync(taker));
+        await Assert.ThrowsAsync<ArgumentException>(() => rest.Trade.PlaceOrdersAsync([valid, maker]));
+        await Assert.ThrowsAsync<ArgumentException>(() => rest.Trade.PlaceOrderAsync("BTC-USDT", valid.TradeMode, valid.OrderSide,
+            OkxTradePositionSide.Net, valid.OrderType, 1m, isElpTakerAccess: true));
+        Assert.Empty(server.Requests);
+        Assert.Equal(0, client.QueryCount);
     }
 
     private static void AssertEmpty<T>(RestCallResult<List<T>> result, int code)

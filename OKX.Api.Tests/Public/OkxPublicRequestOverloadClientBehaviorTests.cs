@@ -83,7 +83,7 @@ public class OkxPublicRequestOverloadClientBehaviorTests
         });
 
         AssertRequestQueriesEqual(server);
-        Assert.Contains("type=all", server.Requests[0].Query);
+        Assert.DoesNotContain("type=", server.Requests[0].Query);
         Assert.DoesNotContain("ccy=", server.Requests[0].Query);
     }
 

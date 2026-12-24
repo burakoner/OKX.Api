@@ -54,19 +54,19 @@ public record OkxAffiliateInviteeListItem
     [JsonIgnore]
     public DateTime? KycTime => KycTimestamp?.ConvertFromMilliseconds();
 
-    /// <summary>Total deposit amount in USDT.</summary>
+    /// <summary>Deposit amount in USDT for the selected window.</summary>
     [JsonProperty("depAmt")]
     public decimal DepositAmount { get; set; }
 
-    /// <summary>Total trading volume in USDT.</summary>
+    /// <summary>Trading volume in USDT for the selected window.</summary>
     [JsonProperty("totalVol")]
     public decimal TotalVolume { get; set; }
 
-    /// <summary>Total trading fees in USDT.</summary>
+    /// <summary>Trading fees in USDT for the selected window.</summary>
     [JsonProperty("totalFee")]
     public decimal TotalFee { get; set; }
 
-    /// <summary>Total commission earned from the invitee in USDT.</summary>
+    /// <summary>Commission from the invitee in USDT for the selected window.</summary>
     [JsonProperty("totalCommission")]
     public decimal TotalCommission { get; set; }
 

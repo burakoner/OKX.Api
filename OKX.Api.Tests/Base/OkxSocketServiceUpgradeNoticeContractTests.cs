@@ -60,6 +60,24 @@ public class OkxSocketServiceUpgradeNoticeContractTests
         Assert.Equal("a4d3ae55", received.ConnectionId);
     }
 
+    [Fact]
+    public void RetirementNotice_DoesNotSignalAnImminentDisconnect()
+    {
+        using var client = new TestableOkxWebSocketApiClient();
+        var payload = JObject.Parse("""{"event":"notice","code":"64010","msg":"Migrate to port 443","connId":"abc"}""");
+        Assert.True(client.InvokeMessageMatchesHandler(payload, "port-retirement-notice"));
+        Assert.False(client.InvokeMessageMatchesHandler(payload, "service-upgrade-notice"));
+        var upgrade = false;
+        client.ServiceUpgradeNotice += _ => upgrade = true;
+        OkxSocketServiceUpgradeNotice? received = null;
+        client.PortRetirementNotice += notice => received = notice;
+        var message = new WebSocketMessageEvent(null!, payload, payload.ToString(), DateTime.UtcNow);
+        typeof(OkxBaseSocketClient).GetMethod("HandleServiceUpgradeNotice", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(client, [message]);
+        Assert.Equal("64010", received?.Code);
+        Assert.False(upgrade);
+    }
+
     private static OkxSocketServiceUpgradeNotice DeserializeFixture()
     {
         var json = FixtureReader.ReadManual("Base", "ws-service-upgrade-notice.json");

@@ -79,11 +79,15 @@ Pre-market X-Perps are returned by the public and private instruments REST endpo
 
 All three surfaces deserialize to `OkxPublicInstrument`, so the same classification logic can be shared across REST catalog refreshes and WebSocket updates.
 
+### Corporate actions
+
+[GetCorporateActionsAsync](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-corporate-actions) returns a page of underlying stock events. Supply a ticker, an instrument ID or neither. An instrument query can include other instruments on the same underlying. The default page size is 20 and the maximum is 100. Send `NextAfter` unchanged as `after` until null. Both cursors are exclusive. Check `DataStatus` and `DataAsOf` even on success. `PARTIAL_DATA` can indicate incomplete or stale information. The limit is one request per two seconds per IP.
+
 ### Security Fund and ADL Warning Contract
 
-Security fund queries require `Currency` for `MARGIN`; `FUTURES`, `SWAP`, and `OPTION` require `InstrumentFamily`. `Currency` and `InstrumentFamily` are mutually exclusive across those two query shapes. OKX removed `regular_update` from the request filter. The `platform_revenue` and `adl` filters remain available but are deprecated and currently return empty detail lists.
+[Security fund](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-security-fund) queries cover the last 30 days. Use `Currency` for MARGIN or `InstrumentFamily` for FUTURES, SWAP and OPTION. Omitted type and `All` both omit the filter. Current types are `liquidation_balance_deposit`, `bankruptcy_loss` and `rebalance`. Preserve the sign of a daily rebalance transfer. The removed `platform_revenue` and `adl` filters fail locally.
 
-There is a confirmed documentation/production divergence: although the current documentation says the `regular_update` response type was removed, a read-only production check on 08 Aug 2026 still returned `regular_update` rows for an unfiltered/`all` request. The client therefore does not expose `regular_update` as a request filter but continues to deserialize it in responses to avoid data loss.
+Historical response fields remain readable, including `regular_update` seen on August 8. That earlier observation does not establish current availability.
 
 `SubscribeToAdlWarningsAsync` receives no pushes in the `normal` state. `warning` and `adl` pushes arrive once per second. The deprecated `ccy`, `maxBal`, `maxBalTs`, `adlType`, `adlBal`, `adlRecBal`, `decRate`, `adlRate`, and `adlRecRate` fields are retained as nullable compatibility properties because OKX still includes their keys with empty-string values.
 
@@ -98,7 +102,7 @@ var eventTickBands = await api.Public.GetInstrumentTickBandsAsync(OkxInstrumentT
 
 ### WebSocket Order Book Integrity
 
-The `books`, `books-l2-tbt`, and `books50-l2-tbt` channels still include `checksum`, but OKX now fixes it to `0`; it must not be used for integrity checks. `books5`, `bbo-tbt`, `books-elp`, and `books-rpi` do not use it. The compatibility `Checksum` property remains available but is obsolete.
+The `books`, `books-l2-tbt`, and `books50-l2-tbt` channels still include `checksum`, but OKX now fixes it to `0`; it must not be used for integrity checks. `books5`, `bbo-tbt`, `bbo-rpi-tbt`, and `books-rpi` do not use it. The compatibility `Checksum` property remains available but is obsolete.
 
 For incremental books, compare each update's `PreviousSequenceId` with the last accepted `SequenceId` before applying the delta:
 
@@ -128,18 +132,20 @@ await ws.Public.SubscribeToOrderBookAsync(book =>
 
 Do not reject an update merely because `SequenceId` equals or is lower than `PreviousSequenceId`: equal values are valid keepalive updates, and OKX may reset the sequence during maintenance. Continuity still depends on `PreviousSequenceId` matching the last accepted sequence.
 
-`OrderBook_RPI` maps to the current `books-rpi` channel, which combines organic and RPI liquidity. For that channel, `Quantity` is total quantity and `NonRpiQuantity` is the organic-only portion. The legacy `LiquidatedOrders` name is obsolete because the third order-book value never represented liquidations. `OrderBook_ELP` remains as an obsolete compatibility value through OKX's 31 October 2026 sunset.
+`OrderBook_RPI` maps to the current `books-rpi` channel, which combines organic and RPI liquidity. For that channel, `Quantity` is total quantity and `NonRpiQuantity` is the organic-only portion. The legacy `LiquidatedOrders` name is obsolete because the third order-book value never represented liquidations. OKX retired `books-elp`. Selecting `OrderBook_ELP` fails locally.
+
+`OkxOrderBookType.BBO_RPI_TBT` selects the public [bbo-rpi-tbt](https://www.okx.com/docs-v5/en/#order-book-trading-market-data-ws-order-book-channel) feed. It sends a one-level RPI-only snapshot initially and every 10 ms on change, without login, action or previous sequence ID. Either side can be empty. Hidden RPI is included, so the book may cross. Do not treat these prices as executable depth or merge them into `books-rpi`.
 
 `GetRpiOrderBookAsync` exposes the matching REST `GET /api/v5/market/books-rpi` snapshot. It accepts 1-400 levels per side through the wire-level `sz` parameter, is limited to 20 requests per 2 seconds per IP, and returns the server's current `SequenceId`. OKX refreshes this server-side cache every 200 ms, so it is not an immediate matching-engine read. Each row uses the same `[price, totalQty, nonRpiQty, count]` shape as the WebSocket channel.
 
-`GetTradesAsync` accepts up to 500 rows and is limited by OKX to 100 requests per 2 seconds per IP. `OkxPublicTrade.Source = RetailPriceImprovementOrder` represents wire value `1`; `EnhancedLiquidityProgramOrder` remains an obsolete source-compatible name during the transition.
+`GetTradesAsync` accepts up to 500 rows and is limited by OKX to 100 requests per 2 seconds per IP. `OkxPublicTrade.Source = RetailPriceImprovementOrder` represents wire value `1`; `EnhancedLiquidityProgramOrder` is an obsolete alias for the same historical source code.
 
 ### RPI Tradeable Depth and Visibility
 
 The current [REST RPI book contract](https://www.okx.com/docs-v5/en/#order-book-trading-market-data-get-rpi-order-book) includes organic depth plus **currently tradeable** RPI, not every resting RPI order. Hidden/non-tradeable RPI is excluded platform-side. The [WebSocket order-book contract](https://www.okx.com/docs-v5/en/#order-book-trading-market-data-ws-order-book-channel) describes `books-rpi` as a 400-level initial snapshot followed by 100 ms deltas, using `seqId`/`prevSeqId` without checksum. The wrapper forwards rows/deltas; it does not maintain or reconstruct the local book.
 
 - On these consolidated feeds, `Quantity - NonRpiQuantity` is the tradeable RPI amount at that level. A taker with `rpiTakerAccess=true` can access total depth; without access, only `NonRpiQuantity` is executable. Permission alone does not guarantee available RPI liquidity.
-- The REST endpoint explicitly fails closed when RPI tradeability state is unavailable: RPI is excluded and each row returns equal total/organic quantities. Keep valid organic depth; do not invent an RPI quantity or fall back to the deprecated raw `books-elp` feed.
+- The REST endpoint explicitly fails closed when RPI tradeability state is unavailable: RPI is excluded and each row returns equal total/organic quantities. Keep valid organic depth; do not invent an RPI quantity or fall back to the RPI-only BBO.
 - Equal quantities do not distinguish no RPI quoting from hidden RPI (or, on REST, unavailable tradeability state). There is no hidden-order/status field to infer these cases from the consolidated rows.
 - The [August 11 behavior notice](https://www.okx.com/docs-v5/log_en/#2026-08-11) states that an RPI crossing the opposite organic best price is hidden; bid and ask RPI crossing each other inside the organic spread are both hidden. This detailed visibility rule supplements the endpoint tables; it is not a new payload field.
 

@@ -38,7 +38,7 @@ public enum OkxOrderBookType : byte
     /// <summary>
     /// Deprecated Enhanced Liquidity Program order book. Use <see cref="OrderBook_RPI"/>.
     /// </summary>
-    [Obsolete("Use OrderBook_RPI. OKX accepts books-elp only through October 31, 2026.")]
+    [Obsolete("OKX retired books-elp. Select OrderBook_RPI or BBO_RPI_TBT explicitly.")]
     [Map("books-elp")]
     OrderBook_ELP = 6,
 
@@ -46,5 +46,9 @@ public enum OkxOrderBookType : byte
     /// Consolidated organic and Retail Price Improvement order book.
     /// </summary>
     [Map("books-rpi")]
-    OrderBook_RPI = 7
+    OrderBook_RPI = 7,
+
+    /// <summary>Best RPI bid and ask, including hidden orders. Public one-level snapshots every 10 ms on change.</summary>
+    [Map("bbo-rpi-tbt")]
+    BBO_RPI_TBT = 8
 }
