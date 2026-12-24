@@ -18,13 +18,13 @@ public record OkxTradeOrderCancel : OkxRestApiErrorBase
     public string ClientOrderId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Timestamp when the order request processing is finished by our system, Unix timestamp format in milliseconds, e.g. 1597026383085
+    /// Cancellation timestamp in Unix milliseconds. Confirm the final state separately.
     /// </summary>
     [JsonProperty("ts")]
     public long Timestamp { get; set; }
 
     /// <summary>
-    /// Timestamp when the order request processing is finished by our system, Unix timestamp format in milliseconds, e.g. 1597026383085
+    /// Cancellation time as a UTC instant.
     /// </summary>
     [JsonIgnore]
     public DateTime Time => Timestamp.ConvertFromMilliseconds();

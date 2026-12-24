@@ -5,6 +5,37 @@
 /// </summary>
 public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 {
+    /// <inheritdoc />
+    protected override Task<ServerError?> TryParseErrorAsync(JToken message)
+    {
+        if (message is not JObject envelope)
+            return Task.FromResult<ServerError?>(new ServerError("Expected an OKX response object. Reconcile orders before retrying."));
+
+        // Defer aggregate order outcomes until every row can be read independently.
+        if (envelope["data"] is JArray rows
+            && (!OkxTradeAcknowledgements.TryCode(envelope["code"], out var code) || code is 0 or 1 or 2)
+            && rows.Any(row => row is JObject obj && obj["sCode"] is not null))
+            return Task.FromResult<ServerError?>(null);
+        return base.TryParseErrorAsync(message);
+    }
+
+    private async Task<RestCallResult<List<T>>> ReadOrdersAsync<T>(string endpoint, ParameterCollection parameters,
+        CancellationToken ct, int? batchSize = null) where T : OkxRestApiErrorBase
+    {
+        var result = await SendRawRequestAsync<JToken>(GetUri(endpoint), HttpMethod.Post, ct, signed: true,
+            bodyParameters: parameters).ConfigureAwait(false);
+        if (!result.Success) return new(result.Request, result.Response, result.Raw ?? "", result.Error);
+        var (items, error) = OkxTradeAcknowledgements.Read<T>(result.Data, batchSize ?? 1, batchSize is null, socket: false);
+        return new(result.Request, result.Response, items!, result.Raw ?? "", error);
+    }
+
+    private async Task<RestCallResult<T>> ReadOrderAsync<T>(string endpoint, ParameterCollection parameters,
+        CancellationToken ct) where T : OkxRestApiErrorBase
+    {
+        var result = await ReadOrdersAsync<T>(endpoint, parameters, ct).ConfigureAwait(false);
+        return result.As(result.Data?.SingleOrDefault()!);
+    }
+
     /// <summary>
     /// You can place an order only if you have sufficient funds.
     /// For leading contracts, this endpoint supports placement, but can't close positions.
@@ -179,7 +210,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
             return payload;
         }));
 
-        return SendTradeListAsync<OkxTradeOrderPlaceResponse>("api/v5/trade/batch-orders", parameters,
+        return SendTradeListAsync<OkxTradeOrderPlaceResponse>("api/v5/trade/batch-orders", parameters, payload.Count,
             payload.Select(order => PlaceRateLimitOrder(order.InstrumentId, order.OrderType)), OkxTradeRateLimitOperation.Place, ct);
     }
 
@@ -193,13 +224,15 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <returns></returns>
     public Task<RestCallResult<OkxTradeOrderCancel>> CancelOrderAsync(string instrumentId, long? orderId = null, string? clientOrderId = null, CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(instrumentId)) throw new ArgumentException("Instrument ID is required.", nameof(instrumentId));
+        OkxTradeOrderCancelRequest.ValidateTarget(orderId, clientOrderId);
         var parameters = new ParameterCollection {
             {"instId", instrumentId },
         };
         parameters.AddOptional("ordId", orderId?.ToOkxString());
         parameters.AddOptional("clOrdId", clientOrderId);
 
-        return ProcessOneRequestAsync<OkxTradeOrderCancel>(GetUri("api/v5/trade/cancel-order"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return ReadOrderAsync<OkxTradeOrderCancel>("api/v5/trade/cancel-order", parameters, ct);
     }
 
     /// <summary>
@@ -210,10 +243,22 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <returns></returns>
     public Task<RestCallResult<List<OkxTradeOrderCancel>>> CancelOrdersAsync(IEnumerable<OkxTradeOrderCancelRequest> orders, CancellationToken ct = default)
     {
+        if (orders is null) throw new ArgumentNullException(nameof(orders));
+        var payload = orders.Select(order =>
+        {
+#pragma warning disable CS0618 // REST cancellation requires instId.
+            if (order is null || string.IsNullOrWhiteSpace(order.InstrumentId))
+                throw new ArgumentException("Each cancellation requires an instrument ID.", nameof(orders));
+#pragma warning restore CS0618
+            OkxTradeOrderCancelRequest.ValidateTarget(order.OrderId, order.ClientOrderId);
+            return order with { InstrumentIdCode = null };
+        }).ToList();
+        if (payload.Count is < 1 or > 20)
+            throw new ArgumentException("Cancel multiple orders requires between 1 and 20 orders.", nameof(orders));
         var parameters = new ParameterCollection();
-        parameters.SetBody(orders);
+        parameters.SetBody(payload);
 
-        return ProcessListRequestAsync<OkxTradeOrderCancel>(GetUri("api/v5/trade/cancel-batch-orders"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return ReadOrdersAsync<OkxTradeOrderCancel>("api/v5/trade/cancel-batch-orders", parameters, ct, payload.Count);
     }
 
     /// <summary>
@@ -315,7 +360,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         }));
 
 #pragma warning disable CS0618 // instId is still required for REST batch amendment.
-        return SendTradeListAsync<OkxTradeOrderAmend>("api/v5/trade/amend-batch-orders", parameters,
+        return SendTradeListAsync<OkxTradeOrderAmend>("api/v5/trade/amend-batch-orders", parameters, payload.Count,
             payload.Select(order => new OkxTradeRateLimitOrder(order.InstrumentId)), OkxTradeRateLimitOperation.Amend, ct);
 #pragma warning restore CS0618
     }
@@ -345,7 +390,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     }
 
     private async Task<RestCallResult<T>> SendTradeOneAsync<T>(string endpoint, ParameterCollection parameters,
-        IEnumerable<OkxTradeRateLimitOrder> orders, OkxTradeRateLimitOperation operation, CancellationToken ct) where T : class
+        IEnumerable<OkxTradeRateLimitOrder> orders, OkxTradeRateLimitOperation operation, CancellationToken ct) where T : OkxRestApiErrorBase
     {
         if (Options.TradeRateLimiter is not null) ct.ThrowIfCancellationRequested();
         IDisposable? reservation = null;
@@ -353,12 +398,12 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         using (reservation)
         {
             if (error is not null) return new RestCallResult<T>(error);
-            return await ProcessOneRequestAsync<T>(GetUri(endpoint), HttpMethod.Post, ct, signed: true, bodyParameters: parameters).ConfigureAwait(false);
+            return await ReadOrderAsync<T>(endpoint, parameters, ct).ConfigureAwait(false);
         }
     }
 
-    private async Task<RestCallResult<List<T>>> SendTradeListAsync<T>(string endpoint, ParameterCollection parameters,
-        IEnumerable<OkxTradeRateLimitOrder> orders, OkxTradeRateLimitOperation operation, CancellationToken ct) where T : class
+    private async Task<RestCallResult<List<T>>> SendTradeListAsync<T>(string endpoint, ParameterCollection parameters, int batchSize,
+        IEnumerable<OkxTradeRateLimitOrder> orders, OkxTradeRateLimitOperation operation, CancellationToken ct) where T : OkxRestApiErrorBase
     {
         if (Options.TradeRateLimiter is not null) ct.ThrowIfCancellationRequested();
         IDisposable? reservation = null;
@@ -366,7 +411,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         using (reservation)
         {
             if (error is not null) return new RestCallResult<List<T>>(error);
-            return await ProcessListRequestAsync<T>(GetUri(endpoint), HttpMethod.Post, ct, signed: true, bodyParameters: parameters).ConfigureAwait(false);
+            return await ReadOrdersAsync<T>(endpoint, parameters, ct, batchSize).ConfigureAwait(false);
         }
     }
 

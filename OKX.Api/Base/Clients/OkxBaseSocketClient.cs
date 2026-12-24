@@ -216,6 +216,14 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
         return result;
     }
 
+    private static CallResult<T> OrderReply<T, TItem>(JToken data, bool single, int count) where TItem : OkxRestApiErrorBase
+    {
+        var (items, error) = OkxTradeAcknowledgements.Read<TItem>(data, single ? 1 : count, single, socket: true);
+        object? outcome = single ? items?.SingleOrDefault() : items;
+        var result = outcome is T typed ? typed : default!;
+        return error is null ? new CallResult<T>(result, data.ToString()) : new CallResult<T>(error, data.ToString()).As(result);
+    }
+
     /// <inheritdoc />
     protected override bool HandleQueryResponse<T>(WebSocketConnection connection, object request, JToken data, out CallResult<T>? callResult)
     {
@@ -247,66 +255,49 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
             var placeBatchOrdersRequest = op == "batch-orders" && request is OkxSocketRequest<OkxTradeOrderPlaceRequest> socRequest05 && socRequest05.RequestId == id && socRequest05.Operation == OkxSocketOperation.BatchOrders;
             var amendBatchOrdersRequest = op == "batch-amend-orders" && request is OkxSocketRequest<OkxTradeOrderAmendRequest> socRequest06 && socRequest06.RequestId == id && socRequest06.Operation == OkxSocketOperation.BatchAmendOrders;
             var cancelBatchOrdersRequest = op == "batch-cancel-orders" && request is OkxSocketRequest<OkxTradeOrderCancelRequest> socRequest07 && socRequest07.RequestId == id && socRequest07.Operation == OkxSocketOperation.BatchCancelOrders;
-            var singleRequest = placeOrderRequest || amendOrderRequest || cancelOrderRequest || massCancelOrderRequest
-                || spreadPlaceOrderRequest || spreadAmendOrderRequest || spreadCancelOrderRequest || spreadMassCancelOrderRequest;
-            var batchRequest = placeBatchOrdersRequest || amendBatchOrdersRequest || cancelBatchOrdersRequest;
-            if (!singleRequest && !batchRequest) return false;
+            if (placeOrderRequest || placeBatchOrdersRequest)
+            {
+                callResult = OrderReply<T, OkxTradeOrderPlaceResponse>(data, placeOrderRequest,
+                    ((OkxSocketRequest<OkxTradeOrderPlaceRequest>)request).Arguments.Count);
+                return true;
+            }
+            if (amendOrderRequest || amendBatchOrdersRequest)
+            {
+                callResult = OrderReply<T, OkxTradeOrderAmend>(data, amendOrderRequest,
+                    ((OkxSocketRequest<OkxTradeOrderAmendRequest>)request).Arguments.Count);
+                return true;
+            }
+            if (cancelOrderRequest || cancelBatchOrdersRequest)
+            {
+                callResult = OrderReply<T, OkxTradeOrderCancel>(data, cancelOrderRequest,
+                    ((OkxSocketRequest<OkxTradeOrderCancelRequest>)request).Arguments.Count);
+                return true;
+            }
 
-            ServerError? queryError = null;
+            if (!massCancelOrderRequest && !spreadPlaceOrderRequest && !spreadAmendOrderRequest
+                && !spreadCancelOrderRequest && !spreadMassCancelOrderRequest) return false;
+
             var codeText = data["code"]?.ToString();
             if (codeText is not null && codeText != "0")
             {
                 var message = (string?)data["msg"];
                 if (string.IsNullOrWhiteSpace(message)) message = $"OKX websocket error {codeText}";
-                queryError = int.TryParse(codeText, out var code)
+                var queryError = int.TryParse(codeText, out var code)
                     ? new ServerError(code, message!) : new ServerError($"{codeText}, {message}");
 
-                // Only the documented Place/Amend aggregate outcomes may contain usable order data.
-                var orderAcknowledgements = (placeOrderRequest || amendOrderRequest || placeBatchOrdersRequest || amendBatchOrdersRequest)
-                    && codeText is "1" or "2" && data["data"] is JArray acknowledgements
-                    && acknowledgements.Count > 0
-                    && acknowledgements.All(item => item is JObject && int.TryParse(item["sCode"]?.ToString(), out var _));
-                if (!orderAcknowledgements)
-                {
-                    callResult = new CallResult<T>(queryError, data.ToString());
-                    return true;
-                }
-            }
-
-            if (singleRequest)
-            {
-                var desResult = Deserialize<List<T>>(data["data"]!);
-                if (!desResult)
-                {
-                    Logger.Log(LogLevel.Warning, $"Failed to deserialize data: {desResult.Error}. Data: {data}");
-                    return false;
-                }
-
-                var item = desResult.Data.FirstOrDefault()!;
-                if (queryError is not null && item is OkxRestApiErrorBase orderResult
-                    && int.TryParse(orderResult.ErrorCode, out var itemCode) && itemCode != 0)
-                {
-                    var message = string.IsNullOrWhiteSpace(orderResult.ErrorMessage) ? $"OKX order error {itemCode}" : orderResult.ErrorMessage!;
-                    var subCode = string.IsNullOrWhiteSpace(orderResult.SubCode) ? null : orderResult.SubCode;
-                    if (subCode is not null) message = $"{message} (subCode: {subCode})";
-                    queryError = new ServerError(itemCode, message, subCode);
-                }
-                callResult = queryError is null ? new CallResult<T>(item, data.ToString()) : new CallResult<T>(queryError, data.ToString()).As(item);
+                callResult = new CallResult<T>(queryError, data.ToString());
                 return true;
             }
 
-            if (batchRequest)
+            var desResult = Deserialize<List<T>>(data["data"]!);
+            if (!desResult)
             {
-                var desResult = Deserialize<T>(data["data"]!);
-                if (!desResult)
-                {
-                    Logger.Log(LogLevel.Warning, $"Failed to deserialize data: {desResult.Error}. Data: {data}");
-                    return false;
-                }
-
-                callResult = queryError is null ? new CallResult<T>(desResult.Data, data.ToString()) : new CallResult<T>(queryError, data.ToString()).As(desResult.Data);
-                return true;
+                Logger.Log(LogLevel.Warning, $"Failed to deserialize data: {desResult.Error}. Data: {data}");
+                return false;
             }
+
+            callResult = new CallResult<T>(desResult.Data.FirstOrDefault()!, data.ToString());
+            return true;
         }
 
         // Unidentified event:error messages are not evidence of a trading-query outcome.

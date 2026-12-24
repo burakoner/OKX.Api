@@ -324,6 +324,7 @@ public class OkxTradeSocketClient(OkxWebSocketApiClient root)
         if (request.InstrumentIdCode is null)
             throw new ArgumentException("OKX deprecated instId for WebSocket cancel order channels on 2026-04-07. Set InstrumentIdCode and map it via GetInstrumentsAsync before sending the request.", nameof(request));
 
+        OkxTradeOrderCancelRequest.ValidateTarget(request.OrderId, request.ClientOrderId);
 #pragma warning disable CS0618
         return request with
         {
@@ -336,6 +337,9 @@ public class OkxTradeSocketClient(OkxWebSocketApiClient root)
     {
         if (requests is null)
             throw new ArgumentNullException(nameof(requests));
-        return requests.Select(CreateSocketCancelOrderRequest).ToList();
+        var orders = requests.Select(CreateSocketCancelOrderRequest).ToList();
+        if (orders.Count is < 1 or > 20)
+            throw new ArgumentException("Cancel multiple orders requires between 1 and 20 orders.", nameof(requests));
+        return orders;
     }
 }

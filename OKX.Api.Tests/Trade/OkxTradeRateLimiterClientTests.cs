@@ -55,7 +55,7 @@ public class OkxTradeRateLimiterClientTests
     public async Task RestAndSocketBatches_WeightOrdersAndPreservePayloadAndDeadlines(bool amend)
     {
         var limiter = CreateLimiter(lead: true);
-        using var server = CreateServer();
+        using var server = CreateServer("""{"code":"0","data":[{"ordId":"1","sCode":"0"},{"ordId":"2","sCode":"0"}]}""");
         var rest = CreateRest(server, limiter);
         using var socket = new RecordingSocketClient(limiter);
         if (amend)
@@ -191,12 +191,12 @@ public class OkxTradeRateLimiterClientTests
         return limiter;
     }
 
-    private static LocalOkxRestServer CreateServer() => new(new Dictionary<string, string>
+    private static LocalOkxRestServer CreateServer(string batchAck = Ack) => new(new Dictionary<string, string>
     {
         ["POST /api/v5/trade/order"] = Ack,
-        ["POST /api/v5/trade/batch-orders"] = Ack,
+        ["POST /api/v5/trade/batch-orders"] = batchAck,
         ["POST /api/v5/trade/amend-order"] = Ack,
-        ["POST /api/v5/trade/amend-batch-orders"] = Ack,
+        ["POST /api/v5/trade/amend-batch-orders"] = batchAck,
         ["POST /api/v5/trade/cancel-order"] = Ack,
     });
 

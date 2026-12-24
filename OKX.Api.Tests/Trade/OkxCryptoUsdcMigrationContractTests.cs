@@ -99,7 +99,7 @@ public class OkxCryptoUsdcMigrationContractTests
     public async Task RestPlacement_ForwardsSelectedOrOmittedQuoteWithoutInferringADefault(string overload, string? quote)
     {
         var batch = overload == "batch";
-        using var server = Server(batch, Envelope(0, batch ? new[] { Item(false), Item(false) } : new[] { Item(false) }));
+        using var server = Server(batch, Envelope(0, batch ? new[] { Item(false), Item(false, "102") } : new[] { Item(false) }));
         var client = Client(server);
         var original = Order(quote);
         var before = JsonConvert.SerializeObject(original, SerializerOptions.WithConverters);
@@ -137,7 +137,7 @@ public class OkxCryptoUsdcMigrationContractTests
     [InlineData(true, "USDC")]
     public async Task SocketPlacement_UsesExactNewIntegerCodeAndPreservesPerOrderQuote(bool batch, string? quote)
     {
-        using var client = new QueryClient { Response = Envelope(0, batch ? new[] { Item(false), Item(false) } : new[] { Item(false) }) };
+        using var client = new QueryClient { Response = Envelope(0, batch ? new[] { Item(false), Item(false, "102") } : new[] { Item(false) }) };
         var original = Order(quote);
         var before = JsonConvert.SerializeObject(original, SerializerOptions.WithConverters);
         if (batch)
@@ -263,9 +263,9 @@ public class OkxCryptoUsdcMigrationContractTests
         Size = 0.001m, Price = 100m, TradeQuoteCurrency = quote,
     };
 
-    private static JObject Item(bool rejected) => new()
+    private static JObject Item(bool rejected, string orderId = "101") => new()
     {
-        ["clOrdId"] = rejected ? "rejected" : "accepted", ["ordId"] = rejected ? "" : "101",
+        ["clOrdId"] = rejected ? "rejected" : "accepted", ["ordId"] = rejected ? "" : orderId,
         ["sCode"] = rejected ? "54109" : "0", ["sMsg"] = rejected ? ActivationRequired : "",
         ["subCode"] = "", ["ts"] = "1790812800000", ["tag"] = "",
     };

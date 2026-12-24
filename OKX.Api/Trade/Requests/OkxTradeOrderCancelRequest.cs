@@ -10,7 +10,7 @@ public record OkxTradeOrderCancelRequest
     /// Required for WebSocket cancel order channels starting from 2026-04-07.
     /// If both instId and instIdCode are provided, instIdCode takes precedence.
     /// </summary>
-    [JsonProperty("instIdCode")]
+    [JsonProperty("instIdCode", NullValueHandling = NullValueHandling.Ignore)]
     public long? InstrumentIdCode { get; set; }
 
     /// <summary>
@@ -26,6 +26,7 @@ public record OkxTradeOrderCancelRequest
     /// Order Id
     /// </summary>
     [JsonProperty("ordId", NullValueHandling = NullValueHandling.Ignore)]
+    [JsonConverter(typeof(LongAsStringNullableConverter))]
     public long? OrderId { get; set; }
 
     /// <summary>
@@ -33,4 +34,10 @@ public record OkxTradeOrderCancelRequest
     /// </summary>
     [JsonProperty("clOrdId", NullValueHandling = NullValueHandling.Ignore)]
     public string? ClientOrderId { get; set; }
+
+    internal static void ValidateTarget(long? orderId, string? clientOrderId)
+    {
+        if (!orderId.HasValue && string.IsNullOrWhiteSpace(clientOrderId))
+            throw new ArgumentException("Supply an order ID or client order ID.");
+    }
 }

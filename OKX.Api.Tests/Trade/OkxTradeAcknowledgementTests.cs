@@ -1,0 +1,211 @@
+using ApiSharp.Models;
+using Newtonsoft.Json.Linq;
+using OKX.Api.Base;
+using OKX.Api.Tests.TestInfrastructure;
+using OKX.Api.Trade;
+
+namespace OKX.Api.Tests.Trade;
+
+public class OkxTradeAcknowledgementTests
+{
+    private static OkxTradeOrderPlaceRequest Place() => new()
+    {
+        InstrumentId = "BTC-USDT", InstrumentIdCode = 101, TradeMode = OkxTradeMode.Cash,
+        OrderSide = OkxTradeOrderSide.Buy, OrderType = OkxTradeOrderType.LimitOrder, Size = 1m, Price = 100m
+    };
+
+    private static OkxTradeRestClient Trade(LocalOkxRestServer server, bool raw = false) =>
+        new OkxRestApiClient(new OkxRestApiOptions(new OkxApiCredentials("key", "secret", "pass"))
+        {
+            BaseAddress = server.BaseAddress, AutoTimestamp = false, RawResponse = raw
+        }).Trade;
+
+    private sealed class Socket(JObject reply) : OkxWebSocketApiClient
+    {
+        internal int Sent { get; private set; }
+        internal JObject? Command { get; private set; }
+
+        internal override Task<CallResult<T>> RootQueryAsync<T>(OkxSocketEndpoint endpoint, object request, bool authenticated)
+        {
+            Sent++;
+            var command = JObject.FromObject(request, Newtonsoft.Json.JsonSerializer.Create(SerializerOptions.WithConverters));
+            Command = command;
+            reply["id"] = command["id"];
+            reply["op"] = command["op"];
+            Assert.True(HandleQueryResponse<T>(null!, request, reply, out var result));
+            return Task.FromResult(result!);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"code":"0"}""")]
+    [InlineData("""{"code":"0","data":null}""")]
+    [InlineData("""{"code":"0","data":[]}""")]
+    [InlineData("""{"code":"0","data":[null]}""")]
+    [InlineData("""{"code":"0","data":[{}]}""")]
+    [InlineData("""{"code":"0","data":[{"ordId":"12"}]}""")]
+    [InlineData("""{"code":"0","data":[{"sCode":"0"}]}""")]
+    [InlineData("""{"code":"0","data":[{"ordId":"12","sCode":false}]}""")]
+    [InlineData("""{"code":"0","data":[{"ordId":"12","sCode":"0"},{"ordId":"13","sCode":"0"}]}""")]
+    [InlineData("""{"data":[{"ordId":"12","sCode":"0"}]}""")]
+    [InlineData("""{"code":null,"data":[{"ordId":"12","sCode":"0"}]}""")]
+    [InlineData("""{"code":false,"data":[{"ordId":"12","sCode":"0"}]}""")]
+    public async Task UnconfirmedSingle_FailsOnBothTransportsWithoutReplay(string json)
+    {
+        using var server = new LocalOkxRestServer(new() { ["POST /api/v5/trade/order"] = json });
+        using var socket = new Socket(JObject.Parse(json));
+        var rest = await Trade(server, raw: true).PlaceOrderAsync(Place());
+        var ws = await socket.Trade.PlaceOrderAsync(Place());
+
+        Assert.Single(server.Requests);
+        Assert.Equal(1, socket.Sent);
+        Assert.False(rest.Success);
+        Assert.False(ws.Success);
+        Assert.Equal(json, rest.Raw);
+        Assert.Equal("order", (string?)JObject.Parse(ws.Raw!)["op"]);
+        Assert.Null(rest.Error?.Code);
+        Assert.Null(ws.Error?.Code);
+    }
+
+    [Theory]
+    [InlineData("0", "")]
+    [InlineData("0", ",null")]
+    [InlineData("0", ",{}")]
+    [InlineData("0", """,{"sCode":"bad"}""")]
+    [InlineData("0", """,{"ordId":"12","sCode":"0"}""", 2)]
+    [InlineData("0", """,{"ordId":"13","sCode":"00"}""")]
+    [InlineData("0", """,{"ordId":"not-a-number","sCode":"0"}""")]
+    [InlineData("0", """,{"ordId":"13","sCode":"0"},{"ordId":"14","sCode":"0"}""", 3)]
+    [InlineData("2", ",null")]
+    [InlineData("2", """,{"sCode":"0","ts":"bad","ordId":"13"}""")]
+    [InlineData("1", ",{}")]
+    public async Task IncompleteBatch_PreservesReadableItemsEvenWithRawDisabled(string code, string tail, int kept = 1)
+    {
+        var json = $$"""{"code":"{{code}}","data":[{"ordId":"12","sCode":"0"}{{tail}}]}""";
+        using var server = new LocalOkxRestServer(new() { ["POST /api/v5/trade/batch-orders"] = json });
+        using var socket = new Socket(JObject.Parse(json));
+        var rest = await Trade(server).PlaceOrdersAsync([Place(), Place()]);
+        var ws = await socket.Trade.PlaceOrdersAsync([Place(), Place()]);
+
+        Assert.Single(server.Requests);
+        Assert.Equal(1, socket.Sent);
+        Assert.False(rest.Success);
+        Assert.False(ws.Success);
+        Assert.True(string.IsNullOrEmpty(rest.Raw));
+        Assert.Equal(code == "0" ? null : (int?)int.Parse(code), rest.Error?.Code);
+        Assert.Equal(rest.Error?.Code, ws.Error?.Code);
+        Assert.Equal(12, rest.Data.First().OrderId);
+        Assert.Equal(kept, rest.Data.Count);
+        Assert.Equal(rest.Data, ws.Data);
+        Assert.Equal("batch-orders", (string?)JObject.Parse(ws.Raw!)["op"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Amendment_MalformedFirstRowDoesNotHideLaterOutcomes(int code)
+    {
+        var json = $$"""{"code":"{{code}}","data":[{"sCode":[]},{"ordId":"12","sCode":"0"},{"ordId":"","sCode":"51008","subCode":"1000"}]}""";
+        using var server = new LocalOkxRestServer(new() { ["POST /api/v5/trade/amend-batch-orders"] = json });
+        using var socket = new Socket(JObject.Parse(json));
+#pragma warning disable CS0618
+        var first = new OkxTradeOrderAmendRequest { InstrumentId = "BTC-USDT", InstrumentIdCode = 101, OrderId = 11, NewPrice = 2 };
+#pragma warning restore CS0618
+        var orders = new[] { first, first with { OrderId = 12 }, first with { OrderId = 13 } };
+        var rest = await Trade(server, raw: true).AmendOrdersAsync(orders);
+        var ws = await socket.Trade.AmendOrdersAsync(orders);
+        Assert.False(rest.Success);
+        Assert.False(ws.Success);
+        Assert.Equal(json, rest.Raw);
+        Assert.Equal(code == 0 ? null : (int?)code, rest.Error?.Code);
+        Assert.Equal(rest.Error?.Code, ws.Error?.Code);
+        Assert.Equal(new[] { "0", "51008" }, rest.Data.Select(row => row.ErrorCode));
+        Assert.Equal("1000", rest.Data[1].SubCode);
+        Assert.Equal(rest.Data, ws.Data);
+        Assert.Single(server.Requests);
+        Assert.Equal(1, socket.Sent);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task CancellationBatch_PreservesAcceptedAndRejectedItems(int code)
+    {
+        var json = $$"""{"code":"{{code}}","data":[{"ordId":"12","sCode":"0"},{"ordId":"13","sCode":"51400","sMsg":"Already canceled"}]}""";
+        using var server = new LocalOkxRestServer(new() { ["POST /api/v5/trade/cancel-batch-orders"] = json });
+        using var socket = new Socket(JObject.Parse(json));
+#pragma warning disable CS0618 // REST requires instId.
+        var first = new OkxTradeOrderCancelRequest { InstrumentId = "BTC-USDT", InstrumentIdCode = 101, OrderId = 12 };
+#pragma warning restore CS0618
+        var orders = new[] { first, first with { OrderId = 13 } };
+        var rest = await Trade(server).CancelOrdersAsync(orders);
+        var ws = await socket.Trade.CancelOrdersAsync(orders);
+        Assert.Single(server.Requests);
+        Assert.Equal(1, socket.Sent);
+        Assert.Equal(code == 0, rest.Success);
+        Assert.Equal(rest.Success, ws.Success);
+        Assert.Equal(code == 0 ? null : (int?)code, ws.Error?.Code);
+        Assert.Equal(new[] { "0", "51400" }, rest.Data.Select(row => row.ErrorCode));
+        Assert.Equal(rest.Data, ws.Data);
+        var body = JArray.Parse(server.Requests[0].Body);
+        Assert.Equal("BTC-USDT", (string?)body[0]!["instId"]);
+        Assert.Null(body[0]!["instIdCode"]);
+        Assert.Equal(JTokenType.String, body[0]!["ordId"]!.Type);
+        Assert.Equal(JTokenType.String, socket.Command!["args"]![0]!["ordId"]!.Type);
+        Assert.Equal(101, first.InstrumentIdCode);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(21)]
+    public async Task CancelBatch_RejectsInvalidCountWithoutSending(int count)
+    {
+        using var server = new LocalOkxRestServer(new());
+        using var socket = new Socket(new());
+#pragma warning disable CS0618
+        var orders = Enumerable.Repeat(new OkxTradeOrderCancelRequest { InstrumentId = "BTC-USDT", InstrumentIdCode = 101, OrderId = 12 }, count);
+#pragma warning restore CS0618
+        await Assert.ThrowsAsync<ArgumentException>(() => Trade(server).CancelOrdersAsync(orders));
+        await Assert.ThrowsAsync<ArgumentException>(() => socket.Trade.CancelOrdersAsync(orders));
+        Assert.Empty(server.Requests);
+        Assert.Equal(0, socket.Sent);
+    }
+
+    [Fact]
+    public async Task EmptyOrderList_IsStillAValidQueryResult()
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["GET /api/v5/trade/orders-pending"] = """{"code":"0","data":[]}"""
+        });
+        var result = await Trade(server).GetOpenOrdersAsync(new OkxTradeOpenOrdersRequest());
+        Assert.True(result.Success);
+        Assert.Empty(result.Data);
+    }
+
+    [Theory]
+    [InlineData("[{}]")]
+    [InlineData("""{"code":"0","data":{"sCode":"0","ordId":"12"}}""")]
+    [InlineData("""{"code":"0","data":[{"sCode":"0","ordId":"12","ts":"bad"}]}""")]
+    public async Task InvalidCancellationReply_DoesNotThrowOrClaimSuccess(string json)
+    {
+        using var server = new LocalOkxRestServer(new() { ["POST /api/v5/trade/cancel-order"] = json });
+        var result = await Trade(server).CancelOrderAsync("BTC-USDT", 12);
+        Assert.False(result.Success);
+        Assert.Null(result.Data);
+        Assert.Single(server.Requests);
+    }
+
+    [Fact]
+    public async Task Cancel_RequiresInstrumentAndOrderReferenceBeforeSending()
+    {
+        using var server = new LocalOkxRestServer(new());
+        using var socket = new Socket(new());
+        var trade = Trade(server);
+        await Assert.ThrowsAsync<ArgumentException>(() => trade.CancelOrderAsync("BTC-USDT"));
+        await Assert.ThrowsAsync<ArgumentException>(() => trade.CancelOrdersAsync([new() { InstrumentIdCode = 101, OrderId = 12 }]));
+        await Assert.ThrowsAsync<ArgumentException>(() => socket.Trade.CancelOrderAsync(new() { InstrumentIdCode = 101 }));
+        Assert.Empty(server.Requests);
+        Assert.Equal(0, socket.Sent);
+    }
+}

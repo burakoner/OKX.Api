@@ -315,13 +315,9 @@ public class OkxTradeRpiMinimumNotionalTests
 
     private static void AssertEmpty<T>(RestCallResult<List<T>> result, int code)
     {
-        Assert.Equal(code == 0, result.Success);
-        if (code == 0) Assert.Empty(result.Data);
-        else
-        {
-            Assert.Equal(code, result.Error?.Code);
-            Assert.Null(result.Data);
-        }
+        Assert.False(result.Success);
+        Assert.Equal(code == 0 ? null : (int?)code, result.Error?.Code);
+        Assert.Null(result.Data);
     }
 
     private static void AssertSingle<T>(CallResult<T> result, int code) where T : OkxRestApiErrorBase
