@@ -21,22 +21,30 @@ internal sealed class LocalOkxRestServer : IDisposable
         _responses = responses;
         _statusCode = statusCode;
 
-        _listener = new HttpListener();
-        // Port probing releases its socket before HttpListener registers the prefix. Keep other local
-        // fixtures from probing the same port in that gap; do not hide errors by retrying failed tests.
+        // The TCP probe releases its port before HTTP.sys registers it. Other activity can
+        // claim it in that gap. Retry only the bind, never a test or an HTTP request.
         lock (ListenerCreationLock)
         {
-            var port = GetFreePort();
-            BaseAddress = $"http://127.0.0.1:{port}";
-            _listener.Prefixes.Add($"{BaseAddress}/");
-            try
+            for (var attempt = 1; ; attempt++)
             {
-                _listener.Start();
-            }
-            catch
-            {
-                _listener.Close();
-                throw;
+                BaseAddress = $"http://127.0.0.1:{GetFreePort()}";
+                _listener = new HttpListener();
+                _listener.Prefixes.Add($"{BaseAddress}/");
+                try
+                {
+                    _listener.Start();
+                    break;
+                }
+                catch (HttpListenerException ex) when (OperatingSystem.IsWindows() && attempt < 3 &&
+                    ex.NativeErrorCode is 32 or 183) // sharing violation or prefix already registered
+                {
+                    _listener.Close();
+                }
+                catch
+                {
+                    _listener.Close();
+                    throw;
+                }
             }
         }
 
