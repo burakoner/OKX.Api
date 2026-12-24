@@ -97,6 +97,7 @@ public class OkxRestApiOptions : RestApiClientOptions
             .AddEndpointLimit("/api/v5/account/trade-fee", 5, TimeSpan.FromSeconds(2), HttpMethod.Get, true)
             .AddEndpointLimit("/api/v5/account/activate-feature", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
             .AddEndpointLimit("/api/v5/account/mmp-reset", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
+            .AddEndpointLimit("/api/v5/account/move-positions", 1, TimeSpan.FromSeconds(1), HttpMethod.Post, true)
             .AddEndpointLimit("/api/v5/account/set-auto-loan", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
             .AddEndpointLimit("/api/v5/account/set-auto-repay", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
             .AddEndpointLimit("/api/v5/trade/mass-cancel", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)

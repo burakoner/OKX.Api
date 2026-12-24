@@ -190,7 +190,18 @@ Legacy contracts are [today performance](https://www.okx.com/docs-v5/en/#overvie
 - `SetMmpAsync`
 - `GetMmpAsync`
 - `MovePositionsAsync`
+- `GetMovePositionsHistoryAsync`
 - `SetAutoEarnAsync`
+
+### Moving positions
+
+[Move positions](https://www.okx.com/docs-v5/en/#trading-account-rest-api-move-positions) requires a VIP6 or higher master-account key and two different accounts under that master. Use `"0"` for the master. Margin positions are unsupported; the current table permits TradeFi positions including equity perpetuals/XPerp.
+
+- Supply a case-sensitive alphanumeric client ID (1–32 characters) and 1–30 legs. Each leg needs a source position ID, positive contract quantity, explicit source side and destination object. The source must reduce the existing position: sell to reduce a long, buy to reduce a short. OKX checks the actual position and available quantity.
+- Use `cross` or `isolated` for the destination trade mode. In one-way mode use `net`; in hedge mode select `long` or `short` deliberately. Omitting the position side in hedge mode opens a new position. The client never guesses account settings. Each yielded leg and both nested objects are copied before enumeration continues.
+- With rate limiting enabled, the local limiter allows one move per second. Coordinate other clients and keys against OKX's master UID limit. OKX counts only successful moves toward the rolling limit of 15 per source account per 24 hours.
+- `Success` requires one matching `filled` result with the same accounts and client ID and a confirmed outcome for both sides of every leg. Replies may be reordered. The example includes `to.sz` but the response table omits it; the client checks it when present. Use `BlockTradeIdText` and `From.PositionIdText` for exact identifiers. The numeric properties return zero for missing or non-Int64 IDs.
+- On failure, inspect any readable `Data` and both leg codes before acting. The wrapper does not retry. [Move history](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-move-positions-history) shows pending and filled moves from the last three days, not failed moves. A missing row alone is not proof that retrying is safe.
 
 ### Demo Trading
 
@@ -270,7 +281,6 @@ var borrowRepayHistory = await api.Account.GetBorrowRepayHistoryAsync(new OkxAcc
 - Private `GetInstrumentsAsync` requires `seriesId` for EVENTS and `instFamily` for OPTION. A `FUTURES` query also returns Pre-market X-Perps as `RuleType = PreMarket`, changing to `XPerp` after conversion. SWAP/FUTURES responses expose both USD `maxPlatOILmt` and coin-denominated `maxPlatOICoinLmt`; OKX reports platform-limit opening rejections with error `54031`.
 - Private instruments expose `RpiMakerPermission`. `EffectiveRpiMakerPermission` prefers `rpi` and reads `elp` only for historical compatibility.
 - For SPOT, private `TradeQuoteCurrencyList` supplies the quote currencies allowed for the account; the public quote symbol alone is not an account permission. Instruments request/schema parity and the retained conservative per-type-throttling boundary are documented in the [catalog reference](./public.md#instrument-catalog-and-incremental-updates).
-- `MovePositionsAsync` requires a VIP6 master-account API key, different source and destination accounts under the same master account, a 1-to-32 character alphanumeric client ID, and at most 30 legs. Margin trading positions are unsupported; the current official contract supports TradeFi positions, including equity perpetuals/XPerp.
 - `AdjustDemoAccountBalanceAsync` is rejected locally unless `DemoTradingService` is enabled. It supports only BTC, ETH, USDT, and OKB; OKX validates the current precision for each currency server-side.
 - OKX reports exhausted daily increase quota as `59691`, insufficient balance as `59692`, and insufficient transferable balance as `59693`.
 - GLP endpoints return `50030` when the API key lacks access. Required/invalid or mismatched filters remain available through the standard OKX errors `50014`, `51000`, and `50016`.

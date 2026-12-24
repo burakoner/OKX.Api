@@ -6,10 +6,18 @@
 public record OkxAccountMovePosition
 {
     /// <summary>
-    /// Block trade ID
+    /// Numeric projection of the block trade ID, or zero if missing or outside Int64.
     /// </summary>
+    [JsonIgnore]
+    public long BlockTradeId
+    {
+        get => long.TryParse(BlockTradeIdText, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0;
+        set => BlockTradeIdText = value.ToOkxString();
+    }
+
+    /// <summary>Exact block trade ID returned by OKX; may be empty on failure.</summary>
     [JsonProperty("blockTdId")]
-    public long BlockTradeId { get; set; }
+    public string BlockTradeIdText { get; set; } = string.Empty;
 
     /// <summary>
     /// Client-supplied ID
@@ -84,10 +92,18 @@ public record OkxAccountMovePositionLegFrom : OkxRestApiErrorBase
     public string InstrumentId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Position ID
+    /// Numeric projection of the position ID, or zero if missing or outside Int64.
     /// </summary>
+    [JsonIgnore]
+    public long PositionId
+    {
+        get => long.TryParse(PositionIdText, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0;
+        set => PositionIdText = value.ToOkxString();
+    }
+
+    /// <summary>Exact source position ID returned by OKX.</summary>
     [JsonProperty("posId")]
-    public long PositionId { get; set; }
+    public string PositionIdText { get; set; } = string.Empty;
 
     /// <summary>
     /// Transfer price, typically a 60-minute TWAP of the mark price

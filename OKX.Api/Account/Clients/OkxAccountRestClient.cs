@@ -1458,6 +1458,8 @@ public partial class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestCl
     /// <summary>
     /// Only applicable to users with a trading level greater than or equal to VIP6, and can only be called through the API Key of the master account.
     /// Moves positions between different accounts under the same master account. Margin trading positions are not supported. TradeFi positions, including equity perpetuals/XPerp, are supported.
+    /// Success requires a matching filled transfer and both sides of every leg. Inspect any returned data
+    /// and reconcile uncertain outcomes with OKX before attempting another transfer.
     /// </summary>
     /// <param name="request">Move Position Request</param>
     /// <param name="ct">Cancellation Token</param>
@@ -1466,7 +1468,11 @@ public partial class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestCl
     {
         if (request == null)
             throw new ArgumentNullException(nameof(request));
+        if (ct.IsCancellationRequested)
+            return Task.FromResult(new RestCallResult<OkxAccountMovePosition>(new CancellationRequestedError()));
 
+        // The iterator can also mutate the original account names or client ID.
+        request = request with { };
         if (string.IsNullOrWhiteSpace(request.FromAccount))
             throw new ArgumentException("Source account is required.", nameof(request));
         if (string.IsNullOrWhiteSpace(request.ToAccount))
@@ -1474,30 +1480,36 @@ public partial class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestCl
         if (string.Equals(request.FromAccount, request.ToAccount, StringComparison.Ordinal))
             throw new ArgumentException("Source and destination accounts must be different.", nameof(request));
         if (string.IsNullOrWhiteSpace(request.ClientOrderId) ||
-            !Regex.IsMatch(request.ClientOrderId, "^[A-Za-z0-9]{1,32}$", RegexOptions.CultureInvariant))
+            !Regex.IsMatch(request.ClientOrderId, @"\A[A-Za-z0-9]{1,32}\z", RegexOptions.CultureInvariant))
             throw new ArgumentException("Client ID must contain 1 to 32 alphanumeric characters.", nameof(request));
 
-        var legs = request.Legs?.ToList() ?? [];
-        if (legs.Count is < 1 or > 30)
-            throw new ArgumentException("Move positions requires between 1 and 30 legs.", nameof(request));
-        if (legs.Any(x => x?.From == null || x.To == null ||
-            string.IsNullOrWhiteSpace(x.From.PositionId) || string.IsNullOrWhiteSpace(x.From.Quantity)))
-            throw new ArgumentException("Each leg requires source position details and destination settings.", nameof(request));
-
-        var parameters = new ParameterCollection
+        var legs = new List<OkxAccountMovePositionLegRequest>();
+        foreach (var leg in request.Legs ?? [])
         {
-            { "fromAcct", request.FromAccount },
-            { "toAcct", request.ToAccount },
-            { "legs", legs },
-            { "clientId", request.ClientOrderId },
-        };
+            if (legs.Count == 30)
+                throw new ArgumentException("Move positions supports at most 30 legs.", nameof(request));
+            if (leg?.From is null || leg.To is null || string.IsNullOrWhiteSpace(leg.From.PositionId) ||
+                string.IsNullOrEmpty(leg.From.Quantity))
+                throw new ArgumentException("Each leg requires source position details and destination settings.", nameof(request));
 
-        return ProcessOneRequestAsync<OkxAccountMovePosition>(GetUri("api/v5/account/move-positions"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+            var from = leg.From with { };
+            var to = leg.To with { };
+            OkxOrderInput.ValidateQuantity(from.Quantity, nameof(from.Quantity));
+            if (from.Side is not (OkxTradeOrderSide.Buy or OkxTradeOrderSide.Sell))
+                throw new ArgumentException("Specify the source trade side: buy or sell.", nameof(request));
+            if (to.TradeMode is not (null or OkxTradeMode.Cross or OkxTradeMode.Isolated) ||
+                to.PositionSide is not (null or OkxTradePositionSide.Net or OkxTradePositionSide.Long or OkxTradePositionSide.Short))
+                throw new ArgumentException("Invalid destination trade mode or position side.", nameof(request));
+            legs.Add(new() { From = from, To = to });
+        }
+        if (legs.Count == 0) throw new ArgumentException("Supply at least one position.", nameof(request));
+        request.Legs = legs;
+        return SendMovePositionsAsync(request, ct);
     }
 
     /// <summary>
-    /// Only applicable to users with a trading level greater than or equal to VIP5, and can only be called through the API Key of the master account. Users can check their trading level through the fee details table on the My trading fees page.
-    /// Retrieve move position details in the last 3 days.
+    /// Retrieve pending or filled moves from the last three days using a VIP6 or higher master-account key.
+    /// A missing record does not establish failure.
     /// </summary>
     /// <param name="blockTradeId">BlockTdId generated by the system</param>
     /// <param name="clientOrderId">Client-supplied ID. A combination of case-sensitive alphanumerics, all numbers, or all letters of up to 32 characters.</param>
