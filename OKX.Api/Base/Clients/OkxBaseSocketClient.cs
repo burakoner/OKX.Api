@@ -13,9 +13,9 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
     private readonly System.Collections.Concurrent.ConcurrentDictionary<WebSocketSubscription, byte> _confirmedUnsubscribes = new();
 
     /// <summary>
-    /// Logger
+    /// Application logger for WebSocket diagnostics. The SDK does not receive this logger.
     /// </summary>
-    public ILogger Logger { get => _logger; }
+    public ILogger Logger { get; }
 
     /// <summary>
     /// Client Options
@@ -62,20 +62,61 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
     /// </summary>
     /// <param name="logger">ILogger</param>
     /// <param name="options">Options</param>
-    public OkxBaseSocketClient(ILogger? logger, OkxWebSocketApiOptions options) : base(logger ?? LoggerFactory.CreateLogger("OKX.Api"), options)
+    public OkxBaseSocketClient(ILogger? logger, OkxWebSocketApiOptions options)
+        : base(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, options)
     {
+        // ApiSharp logs entire frames, including login credentials, before calling ILogger.
+        Logger = logger ?? LoggerFactory.CreateLogger("OKX.Api");
         RateLimitPerConnectionPerSecond = 4;
         IgnoreHandlingList = ["pong"];
         Options = options;
 
-        SetDataInterpreter(DecompressData, null);
+        SetDataInterpreter(DecompressData, CheckFrame);
         AddGenericHandler(ServiceUpgradeNoticeHandler, HandleServiceUpgradeNotice);
         AddGenericHandler(PortRetirementNoticeHandler, HandleServiceUpgradeNotice);
         AddGenericHandler(ChannelConnectionCountHandler, HandleChannelConnectionCount);
         // Intermediate ACKs keep their pending request open and must not become unhandled-message warnings.
         AddGenericHandler(SubscriptionAcknowledgementHandler,
-            message => Logger.LogDebug("WebSocket subscription acknowledgement: {Acknowledgement}", message.JsonData));
+            _ => LogEvent(LogLevel.Debug, "Subscription acknowledgement"));
         SendPeriodic("Ping", TimeSpan.FromSeconds(5), con => "ping");
+    }
+
+    // Only fixed event names. Neither exception objects nor server strings are safe log fields.
+    private void LogEvent(LogLevel level, string name)
+    {
+        try
+        {
+            if (Logger.IsEnabled(level)) Logger.Log(level, "WebSocket: {Event}", name);
+        }
+        catch (Exception)
+        {
+            // A failing provider must not change authentication or prevent event delivery.
+        }
+    }
+
+    private string CheckFrame(string frame)
+    {
+        if (frame is "" or "pong") return frame;
+        // ApiSharp 4.5.1 retries failed JSON parsing without a logger. That fallback
+        // writes the entire malformed frame to System.Diagnostics.Trace on failure.
+        try
+        {
+            // Use the SDK's JSON reader without building a second object tree. Skip()
+            // can stop at EOF on a truncated object, so require the closing token.
+            using var reader = new JsonTextReader(new StringReader(frame));
+            if (reader.Read() && reader.TokenType == JsonToken.StartObject)
+            {
+                reader.Skip();
+                if (reader.TokenType == JsonToken.EndObject && reader.Depth == 0 && !reader.Read())
+                    return frame;
+            }
+        }
+        catch (JsonException)
+        {
+            // Parser details can contain the frame.
+        }
+        LogEvent(LogLevel.Warning, "Invalid JSON frame ignored");
+        return string.Empty;
     }
 
     /// <summary>
@@ -185,14 +226,14 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
                     var authResponse = Deserialize<OkxSocketResponse>(data);
                     if (!authResponse)
                     {
-                        Logger.Log(LogLevel.Warning, "Authorization failed: " + authResponse.Error);
+                        LogEvent(LogLevel.Warning, "Invalid login response");
                         result = new CallResult<bool>(authResponse.Error!);
                         return true;
                     }
                     if (!authResponse.Data.Success)
                     {
                         var message = authResponse.Data.ErrorMessage;
-                        Logger.Log(LogLevel.Warning, "Authorization failed: " + message);
+                        LogEvent(LogLevel.Warning, "Login rejected");
                         var codeText = authResponse.Data.ErrorCode;
                         var error = int.TryParse(codeText, out var code)
                             ? new ServerError(code, message) : new ServerError($"{codeText}, {message}");
@@ -200,7 +241,7 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
                         return true;
                     }
 
-                    Logger.Log(LogLevel.Debug, "Authorization completed");
+                    LogEvent(LogLevel.Debug, "Login succeeded");
                     result = new CallResult<bool>(true);
                     IsAuthendicated = true;
                     return true;
@@ -308,7 +349,7 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
             var desResult = Deserialize<List<T>>(data["data"]!);
             if (!desResult)
             {
-                Logger.Log(LogLevel.Warning, $"Failed to deserialize data: {desResult.Error}. Data: {data}");
+                LogEvent(LogLevel.Warning, "Invalid trading response");
                 return false;
             }
 
@@ -324,7 +365,7 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
             var desResult = Deserialize<T>(data);
             if (!desResult)
             {
-                Logger.Log(LogLevel.Warning, $"Failed to deserialize data: {desResult.Error}. Data: {data}");
+                LogEvent(LogLevel.Warning, "Invalid login response");
                 return false;
             }
 
@@ -585,11 +626,11 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
         var result = Deserialize<OkxSocketServiceUpgradeNotice>(message.JsonData);
         if (!result)
         {
-            Logger.Log(LogLevel.Warning, $"Failed to deserialize WebSocket notice: {result.Error}. Data: {message.JsonData}");
+            LogEvent(LogLevel.Warning, "Invalid connection notice");
             return;
         }
 
-        Logger.Log(LogLevel.Warning, $"WebSocket connection {result.Data.ConnectionId} notice {result.Data.Code}: {result.Data.Message}");
+        LogEvent(LogLevel.Warning, result.Data.Code == "64010" ? "Port retirement notice" : "Service upgrade notice");
 
         var handlers = result.Data.Code == "64010" ? PortRetirementNotice : ServiceUpgradeNotice;
         if (handlers is null)
@@ -601,9 +642,9 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
             {
                 handler(result.Data);
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                Logger.LogError(exception, "A WebSocket notice handler failed");
+                LogEvent(LogLevel.Error, "Connection notice handler failed");
             }
         }
     }
@@ -613,13 +654,13 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
         var result = Deserialize<OkxSocketChannelConnectionCount>(message.JsonData);
         if (!result)
         {
-            Logger.LogWarning($"Failed to deserialize channel connection count: {result.Error}. Data: {message.JsonData}");
+            LogEvent(LogLevel.Warning, "Invalid channel connection count");
             return;
         }
 
         var notice = result.Data;
-        Logger.Log(notice.IsLimitError ? LogLevel.Warning : LogLevel.Debug,
-            $"WebSocket {notice.Event}: channel {notice.Channel}, connection {notice.ConnectionId}, count {notice.ConnectionCount}");
+        if (notice.IsLimitError) LogEvent(LogLevel.Warning, "Channel connection limit exceeded");
+        else LogEvent(LogLevel.Debug, "Channel connection count received");
 
         var handlers = ChannelConnectionCount;
         if (handlers is null) return;
@@ -629,9 +670,9 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
             {
                 handler(notice);
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                Logger.LogError(exception, "A channel connection count handler failed");
+                LogEvent(LogLevel.Error, "Channel connection count handler failed");
             }
         }
     }

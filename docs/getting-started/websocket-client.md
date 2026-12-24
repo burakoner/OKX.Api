@@ -38,6 +38,14 @@ Private subscriptions and trading operations require credentials:
 ws.SetApiCredentials("YOUR-API-KEY", "YOUR-API-SECRET", "YOUR-API-PASSPHRASE");
 ```
 
+## WebSocket logging
+
+The configured `ILogger` receives fixed event names for login outcomes, subscription acknowledgements, notices and selected errors. It no longer receives ApiSharp transport logs, even at Trace. A log provider failure does not decide whether a login succeeded or stop other notice handlers. Use the actual results and events for account and order state.
+
+Earlier builds could log the full [OKX login frame](https://www.okx.com/docs-v5/en/#overview-websocket-login), including the API key, passphrase and signature, even with `RawResponse = false`. Review retained logs, trace listeners and downstream collectors under restricted access. If exposure is suspected, [revoke and replace the affected key](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html). An upgrade cannot erase prior logs.
+
+The client checks incoming JSON envelopes before SDK dispatch to avoid a separate .NET Trace fallback on malformed input. This adds a read pass. Valid OKX objects, including decompressed updates, and the `pong` heartbeat are unchanged. Malformed or unsupported frames are ignored, not treated as confirmations. Do not log raw results, callback data, server messages or exception objects in your application. See [OWASP WebSocket logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html#security-monitoring-and-logging).
+
 ## Public Subscription Example
 
 ```csharp
