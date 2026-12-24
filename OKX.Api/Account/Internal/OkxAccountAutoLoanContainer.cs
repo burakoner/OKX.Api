@@ -8,6 +8,7 @@ internal record OkxAccountAutoLoanContainer
     /// <summary>
     /// Auto Loan
     /// </summary>
-    [JsonProperty("autoLoan")]
+    [JsonProperty("autoLoan", Required = Required.Always)]
+    [JsonConverter(typeof(OkxStrictBooleanConverter))]
     public bool Payload { get; set; }
 }

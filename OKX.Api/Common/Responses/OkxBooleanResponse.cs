@@ -8,6 +8,7 @@ public record OkxBooleanResponse
     /// <summary>
     /// Result
     /// </summary>
-    [JsonProperty("result")]
+    [JsonProperty("result", Required = Required.Always)]
+    [JsonConverter(typeof(OkxStrictBooleanConverter))]
     public bool Result { get; set; }
 }

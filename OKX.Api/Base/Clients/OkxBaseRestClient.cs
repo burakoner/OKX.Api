@@ -58,71 +58,34 @@ public abstract class OkxBaseRestClient : RestApiClient
     /// <inheritdoc />
     protected override Error ParseErrorResponse(JToken message)
     {
-        if (!message.HasValues)
-            return new ServerError(message.ToString());
+        if (message is not JObject envelope || !OkxResponseCode.TryRead(envelope["code"], out var code))
+            return new ServerError("Invalid OKX error response.");
 
-        if (message["msg"] is null || message["code"] is null)
-            return new ServerError(message.ToString());
-
-        return new ServerError((int)message["code"]!, (string)message["msg"]!);
+        return CreateServerError(code, envelope["msg"]?.Type == JTokenType.String ? (string?)envelope["msg"] : null, null);
     }
+
     /// <inheritdoc />
-    protected override async Task<ServerError?> TryParseErrorAsync(JToken message)
+    protected override Task<ServerError?> TryParseErrorAsync(JToken message)
+        => Task.FromResult(ParseEnvelopeError(message));
+
+    private static ServerError? ParseEnvelopeError(JToken message)
     {
-        await Task.CompletedTask;
-        var str = message.ToString();
-        if (!message.HasValues) return null;
+        if (message is not JObject envelope || !OkxResponseCode.TryRead(envelope["code"], out var code))
+            return new ServerError("Missing or invalid OKX response code. The outcome is unconfirmed.");
 
-        // Order acknowledgements carry per-item outcomes. Parsing only the first sCode here
-        // discards accepted orders in a mixed batch, including one-order batches.
-        if (int.TryParse(message["code"]?.ToString(), out var envelopeCode))
-        {
-            if (envelopeCode is 0 or 1 or 2 && message["data"] is JArray acknowledgements
-                && acknowledgements.Count > 0
-                && acknowledgements.All(item => item is JObject && int.TryParse(item["sCode"]?.ToString(), out var _)))
-                return null;
+        // Item rejections do not replace a batch's aggregate result. The Trade client also
+        // defers incomplete acknowledgements so it can recover readable siblings.
+        if (code is 0 or 1 or 2 && envelope["data"] is JArray { Count: > 0 } rows &&
+            rows.All(row => row is JObject obj && OkxResponseCode.TryRead(obj["sCode"], out var _)))
+            return null;
 
-            if (envelopeCode != 0)
-                return CreateServerError(envelopeCode, (string?)message["msg"], null, str);
-        }
+        if (code != 0)
+            return CreateServerError(code, envelope["msg"]?.Type == JTokenType.String ? (string?)envelope["msg"] : null, null, message.ToString());
 
-        if (message["data"] is null)
-        {
-            if (message["code"] is not null && message["msg"] is not null)
-            {
-                if (message["code"]!.Type == JTokenType.String && message["msg"]!.Type == JTokenType.String)
-                {
-                    if (int.TryParse((string)message["code"]!, out int code) && code != 0 && !string.IsNullOrWhiteSpace((string)message["msg"]!))
-                        return new ServerError(code, (string)message["msg"]!);
-                }
-                else if (message["code"]!.Type == JTokenType.Integer && ((int)message["code"]!) != 0 && message["msg"]!.Type == JTokenType.String)
-                {
-                    if (!string.IsNullOrWhiteSpace((string)message["msg"]!))
-                        return new ServerError((int)message["code"]!, (string)message["msg"]!);
-                }
-            }
-        }
-
-        else if (message["data"] is not null)
-        {
-            JToken? data = null;
-            if (message["data"]!.Type == JTokenType.Array) data = message["data"]!.FirstOrDefault();
-            if (message["data"]!.Type == JTokenType.Object) data = message["data"]!;
-
-            if (data is not null && data.Type == JTokenType.Object && data["sCode"] != null && data["sMsg"] != null)
-            {
-                if (data["sCode"]!.Type == JTokenType.String && data["sMsg"]!.Type == JTokenType.String)
-                {
-                    if (int.TryParse((string)data["sCode"]!, out int code) && code != 0 && !string.IsNullOrWhiteSpace((string)data["sMsg"]!))
-                        return CreateServerError(code, (string)data["sMsg"]!, (string?)data["subCode"]);
-                }
-                else if (data["sCode"]!.Type == JTokenType.Integer && ((int)data["sCode"]!) != 0 && data["sMsg"]!.Type == JTokenType.String)
-                {
-                    if (!string.IsNullOrWhiteSpace((string)data["sMsg"]!))
-                        return CreateServerError((int)data["sCode"]!, (string)data["sMsg"]!, (string?)data["subCode"]);
-                }
-            }
-        }
+        var item = envelope["data"] is JArray data ? data.First as JObject : envelope["data"] as JObject;
+        if (item?["sMsg"]?.Type == JTokenType.String && OkxResponseCode.TryRead(item["sCode"], out var itemCode)
+            && itemCode != 0 && !string.IsNullOrWhiteSpace((string?)item["sMsg"]))
+            return CreateServerError(itemCode, (string?)item["sMsg"], item["subCode"]?.ToString());
 
         return null;
     }
@@ -145,6 +108,30 @@ public abstract class OkxBaseRestClient : RestApiClient
     }
     internal void SetApiCredentials(OkxApiCredentials credentials) => base.SetApiCredentials(credentials);
     internal void SetApiCredentials(string apiKey, string apiSecret, string passPhrase) => SetApiCredentials(new OkxApiCredentials(apiKey, apiSecret, passPhrase));
+
+    // Use only for endpoints with one Boolean outcome. Other operations can legitimately
+    // return an empty data array, and false can be a valid query answer or setting.
+    internal async Task<RestCallResult<T>> ProcessBooleanRequestAsync<T>(Uri uri, HttpMethod method,
+        CancellationToken ct, ParameterCollection? queryParameters = null, ParameterCollection? bodyParameters = null,
+        bool? requested = null) where T : class
+    {
+        var response = await ProcessListRequestAsync<T>(uri, method, ct, signed: true,
+            queryParameters: queryParameters, bodyParameters: bodyParameters).ConfigureAwait(false);
+        if (!response.Success) return new(response.Request, response.Response, response.Raw ?? "", response.Error);
+        if (response.Data is not { Count: 1 } || response.Data[0] is not T item)
+            return new(response.Request, response.Response, response.Raw ?? "", new ServerError("Expected one OKX Boolean result."));
+
+        var confirmed = item switch
+        {
+            OkxBooleanResponse command => command.Result,
+            OkxAccountAutoLoanContainer loan => loan.Payload == requested,
+            OkxAccountAutoRepayContainer repay => repay.Payload == requested,
+            _ => true
+        };
+        if (!confirmed)
+            return new(response.Request, response.Response, item, response.Raw ?? "", new ServerError("OKX did not confirm the requested action."));
+        return response.As(item);
+    }
 
     internal Task<RestCallResult<T>> SendRawRequestAsync<T>(Uri uri, HttpMethod method, CancellationToken cancellationToken, bool signed = false, Dictionary<string, object>? queryParameters = null, Dictionary<string, object>? bodyParameters = null, Dictionary<string, string>? headerParameters = null, ArraySerialization? arraySerialization = null, JsonSerializer? deserializer = null, bool ignoreRatelimit = false, int requestWeight = 1) where T : class
     {

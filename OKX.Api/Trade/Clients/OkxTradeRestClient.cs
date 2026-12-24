@@ -11,9 +11,10 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         if (message is not JObject envelope)
             return Task.FromResult<ServerError?>(new ServerError("Expected an OKX response object. Reconcile orders before retrying."));
 
-        // Defer aggregate order outcomes until every row can be read independently.
+        // Keep even an invalid envelope's readable order outcomes for reconciliation.
+        // Typed non-order responses still require a valid code during deserialization.
         if (envelope["data"] is JArray rows
-            && (!OkxTradeAcknowledgements.TryCode(envelope["code"], out var code) || code is 0 or 1 or 2)
+            && (!OkxResponseCode.TryRead(envelope["code"], out var code) || code is 0 or 1 or 2)
             && rows.Any(row => row is JObject obj && obj["sCode"] is not null))
             return Task.FromResult<ServerError?>(null);
         return base.TryParseErrorAsync(message);
@@ -1029,7 +1030,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <param name="lockInterval">Lock interval(ms)
     /// The range should be [0, 10 000]
     /// The default is 0. You can set it as "0" if you want to unlock it immediately.
-    /// Error 54008 will be thorwn when placing order duiring lock interval, it is different from 51034 which is thrown when MMP is triggered</param>
+    /// Error 54008 applies during the lock interval, unlike 51034 when MMP is triggered.</param>
     /// <param name="ct">Cancellation Token</param>
     /// <returns></returns>
     public async Task<RestCallResult<bool?>> MassCancelAsync(
@@ -1038,10 +1039,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         int? lockInterval = null,
         CancellationToken ct = default)
     {
-        if (lockInterval.HasValue)
-        {
-            lockInterval?.ValidateIntBetween(nameof(lockInterval), 1, 10000);
-        }
+        OkxTradeMassCancelRequest.Validate(instrumentType, instrumentFamily, lockInterval);
 
         var parameters = new ParameterCollection {
             { "instFamily", instrumentFamily },
@@ -1049,9 +1047,8 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddEnum("instType", instrumentType);
         parameters.AddOptionalString("lockInterval", lockInterval);
 
-        var result = await ProcessOneRequestAsync<OkxBooleanResponse>(GetUri("api/v5/trade/mass-cancel"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
-        if (!result) return new RestCallResult<bool?>(result.Request, result.Response, result.Raw ?? "", result.Error);
-        return new RestCallResult<bool?>(result.Request, result.Response, result.Data.Result, result.Raw ?? "", result.Error);
+        var result = await ProcessBooleanRequestAsync<OkxBooleanResponse>(GetUri("api/v5/trade/mass-cancel"), HttpMethod.Post, ct, bodyParameters: parameters).ConfigureAwait(false);
+        return result.As(result.Data?.Result);
     }
 
     /// <summary>

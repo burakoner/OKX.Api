@@ -84,9 +84,8 @@ public class OkxSpreadRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
         var parameters = new ParameterCollection();
         parameters.AddOptional("sprdId", spreadId);
 
-        var result = await  ProcessOneRequestAsync<OkxBooleanResponse>(GetUri("api/v5/sprd/mass-cancel"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
-        if (!result) return new RestCallResult<bool?>(result.Request, result.Response, result.Raw ?? "", result.Error);
-        return new RestCallResult<bool?>(result.Request, result.Response, result.Data.Result, result.Raw ?? "", result.Error);
+        var result = await ProcessBooleanRequestAsync<OkxBooleanResponse>(GetUri("api/v5/sprd/mass-cancel"), HttpMethod.Post, ct, bodyParameters: parameters).ConfigureAwait(false);
+        return result.As(result.Data?.Result);
     }
 
     /// <summary>

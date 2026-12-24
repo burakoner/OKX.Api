@@ -134,6 +134,6 @@ var spreadCandleHistory = await api.Spread.GetCandlesticksHistoryAsync(new OkxSp
 ## Tips
 
 - The private and public `GetTradesAsync` methods are different overload families; use the one that matches your input arguments.
-- `CancelOrdersAsync` performs mass cancel behavior for the spread section.
+- `CancelOrdersAsync` performs mass cancellation. [REST](https://www.okx.com/docs-v5/en/#spread-trading-rest-api-cancel-all-orders) and [WS](https://www.okx.com/docs-v5/en/#spread-trading-websocket-trade-api-ws-cancel-all-orders) require one true Boolean for acknowledgement. A negative result is preserved on failure. Confirm the final state separately. Omitting the spread ID targets all pending spreads.
 
 

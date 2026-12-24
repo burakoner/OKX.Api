@@ -426,7 +426,7 @@ public partial class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestCl
         parameters.AddEnum("quarter", quarter);
         parameters.AddOptional("type", FormatBillTypes(billTypes));
 
-        return ProcessOneRequestAsync<OkxDownloadApplication>(GetUri("api/v5/account/bills-history-archive"), HttpMethod.Post, ct, true, bodyParameters: parameters);
+        return ProcessBooleanRequestAsync<OkxDownloadApplication>(GetUri("api/v5/account/bills-history-archive"), HttpMethod.Post, ct, bodyParameters: parameters);
     }
 
     /// <summary>
@@ -1088,9 +1088,8 @@ public partial class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestCl
             { "autoRepay", autoRepay }
         };
 
-        var result = await ProcessOneRequestAsync<OkxAccountAutoRepayContainer>(GetUri("api/v5/account/set-auto-repay"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
-        if (!result) return new RestCallResult<bool?>(result.Request, result.Response, result.Raw ?? "", result.Error);
-        return new RestCallResult<bool?>(result.Request, result.Response, result.Data.Payload, result.Raw ?? "", result.Error);
+        var result = await ProcessBooleanRequestAsync<OkxAccountAutoRepayContainer>(GetUri("api/v5/account/set-auto-repay"), HttpMethod.Post, ct, bodyParameters: parameters, requested: autoRepay).ConfigureAwait(false);
+        return result.As(result.Data?.Payload);
     }
 
     /// <summary>
@@ -1286,9 +1285,8 @@ public partial class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestCl
             { "autoLoan", autoLoan }
         };
 
-        var result = await ProcessOneRequestAsync<OkxAccountAutoLoanContainer>(GetUri("api/v5/account/set-auto-loan"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
-        if (!result) return new RestCallResult<bool?>(result.Request, result.Response, result.Raw ?? "", result.Error);
-        return new RestCallResult<bool?>(result.Request, result.Response, result.Data.Payload, result.Raw ?? "", result.Error);
+        var result = await ProcessBooleanRequestAsync<OkxAccountAutoLoanContainer>(GetUri("api/v5/account/set-auto-loan"), HttpMethod.Post, ct, bodyParameters: parameters, requested: autoLoan).ConfigureAwait(false);
+        return result.As(result.Data?.Payload);
     }
 
     /// <summary>
@@ -1395,15 +1393,16 @@ public partial class OkxAccountRestClient(OkxRestApiClient root) : OkxBaseRestCl
     /// <returns></returns>
     public async Task<RestCallResult<bool?>> ResetMmpAsync(string instrumentFamily, CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(instrumentFamily))
+            throw new ArgumentException("Instrument family is required.", nameof(instrumentFamily));
         var parameters = new ParameterCollection
         {
             { "instType", "OPTION" },
             { "instFamily", instrumentFamily }
         };
 
-        var result = await ProcessOneRequestAsync<OkxBooleanResponse>(GetUri("api/v5/account/mmp-reset"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
-        if (!result) return new RestCallResult<bool?>(result.Request, result.Response, result.Raw ?? "", result.Error);
-        return new RestCallResult<bool?>(result.Request, result.Response, result.Data.Result, result.Raw ?? "", result.Error);
+        var result = await ProcessBooleanRequestAsync<OkxBooleanResponse>(GetUri("api/v5/account/mmp-reset"), HttpMethod.Post, ct, bodyParameters: parameters).ConfigureAwait(false);
+        return result.As(result.Data?.Result);
     }
 
     /// <summary>

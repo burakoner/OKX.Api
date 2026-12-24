@@ -56,10 +56,42 @@ public class OkxAccountBillArchiveClientBehaviorTests
         Assert.False(limitedGet.Success);
         Assert.Equal(11, server.Requests.Count);
 
+        for (var i = 1; i < 12; i++)
+            Assert.True((await client.Account.ApplyBillDataAsync(2023, OkxQuarter.Quarter1)).Success);
+
         var limited = await client.Account.ApplyBillDataAsync(2023, OkxQuarter.Quarter1);
 
         Assert.False(limited.Success);
-        Assert.Equal(11, server.Requests.Count);
+        Assert.Equal(22, server.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData("\"false\"", true)]
+    [InlineData("false", true)]
+    [InlineData("0", false)]
+    [InlineData("null", false)]
+    public async Task BillApplication_DistinguishesPendingFromInvalid(string value, bool success)
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["POST /api/v5/account/bills-history-archive"] = """{"code":"0","data":[{"result":VALUE}]}""".Replace("VALUE", value)
+        });
+        var result = await CreateClient(server).Account.ApplyBillDataAsync(2023, OkxQuarter.Quarter1);
+        Assert.Equal(success, result.Success);
+        if (success) Assert.False(result.Data.Result);
+        else Assert.Null(result.Data);
+    }
+
+    [Fact]
+    public async Task DailyLimit_FailsLocallyEvenWithWaitPolicy()
+    {
+        using var server = CreateServer();
+        var account = CreateClient(server).Account;
+        for (var i = 0; i < 12; i++)
+            Assert.True((await account.ApplyBillDataAsync(2023, OkxQuarter.Quarter1)).Success);
+        var limited = await account.ApplyBillDataAsync(2023, OkxQuarter.Quarter1).WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.IsType<ApiSharp.Models.ClientRateLimitError>(limited.Error);
+        Assert.Equal(12, server.Requests.Count);
     }
 
     [Theory]

@@ -9,7 +9,8 @@ public record OkxRestApiResponse<T>
     /// <summary>
     /// Error Code
     /// </summary>
-    [JsonProperty("code", NullValueHandling = NullValueHandling.Ignore)]
+    [JsonProperty("code", Required = Required.Always)]
+    [JsonConverter(typeof(OkxResponseCodeConverter))]
     public int ErrorCode { get; set; }
 
     /// <summary>

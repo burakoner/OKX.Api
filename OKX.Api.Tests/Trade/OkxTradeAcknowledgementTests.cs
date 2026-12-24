@@ -68,6 +68,23 @@ public class OkxTradeAcknowledgementTests
     }
 
     [Theory]
+    [InlineData("""{"data":[{"ordId":"12","sCode":"0"}]}""")]
+    [InlineData("""{"code":false,"data":[{"ordId":"12","sCode":"0"}]}""")]
+    public async Task InvalidEnvelope_StillExposesOrdersForReconciliation(string json)
+    {
+        using var server = new LocalOkxRestServer(new() { ["POST /api/v5/trade/batch-orders"] = json });
+        using var socket = new Socket(JObject.Parse(json));
+        var rest = await Trade(server).PlaceOrdersAsync([Place()]);
+        var ws = await socket.Trade.PlaceOrdersAsync([Place()]);
+        Assert.False(rest.Success);
+        Assert.False(ws.Success);
+        Assert.Equal(12, Assert.Single(rest.Data).OrderId);
+        Assert.Equal(rest.Data, ws.Data);
+        Assert.Single(server.Requests);
+        Assert.Equal(1, socket.Sent);
+    }
+
+    [Theory]
     [InlineData("0", "")]
     [InlineData("0", ",null")]
     [InlineData("0", ",{}")]

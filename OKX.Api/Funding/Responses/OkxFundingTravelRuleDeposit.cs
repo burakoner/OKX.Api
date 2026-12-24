@@ -36,6 +36,7 @@ public record OkxFundingTravelRuleDeposit
 public record OkxFundingTravelRuleUnlockResult
 {
     /// <summary>True for accepted and previously unlocked deposits.</summary>
-    [JsonProperty("result")]
+    [JsonProperty("result", Required = Required.Always)]
+    [JsonConverter(typeof(OkxStrictBooleanConverter))]
     public bool Result { get; set; }
 }

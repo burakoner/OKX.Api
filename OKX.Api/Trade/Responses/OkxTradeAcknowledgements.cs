@@ -4,19 +4,11 @@ namespace OKX.Api.Trade;
 // other endpoints that also use "data" (including legitimate empty lists).
 internal static class OkxTradeAcknowledgements
 {
-    internal static bool TryCode(JToken? token, out int code)
-    {
-        code = 0;
-        return token?.Type is JTokenType.String or JTokenType.Integer
-            && int.TryParse(token.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out code)
-            && token.ToString() == code.ToString(CultureInfo.InvariantCulture);
-    }
-
     internal static (List<T>? Items, ServerError? Error) Read<T>(JToken? response, int expected, bool single, bool socket)
         where T : OkxRestApiErrorBase
     {
         var envelope = response as JObject;
-        var hasCode = TryCode(envelope?["code"], out var code);
+        var hasCode = OkxResponseCode.TryRead(envelope?["code"], out var code);
         var message = envelope?["msg"]?.Type == JTokenType.String ? (string?)envelope["msg"] : null;
         ServerError? error = null;
         if (hasCode && code != 0)
@@ -33,7 +25,7 @@ internal static class OkxTradeAcknowledgements
             var serializer = JsonSerializer.Create(SerializerOptions.WithConverters);
             foreach (var row in rows)
             {
-                if (row is not JObject obj || !TryCode(obj["sCode"], out var status))
+                if (row is not JObject obj || !OkxResponseCode.TryRead(obj["sCode"], out var status))
                 {
                     complete = false;
                     continue;

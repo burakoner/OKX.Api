@@ -93,6 +93,8 @@ The 49 new September 30 cases use local signed REST requests and captured WS com
 - `GetAccountRateLimitAsync`
 - `OrderPrecheckAsync`
 
+[REST](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-mass-cancel-order) and [WS](https://www.okx.com/docs-v5/en/#order-book-trading-trade-ws-mass-cancel-order) `MassCancelAsync` target an OPTION family under Portfolio Margin with MMP privilege. Set `lockInterval` (WS: `OkxTradeMassCancelRequest.LockInterval`) to 0–10000 ms; zero unlocks immediately. Omission leaves the server default. A true Boolean acknowledges the request, not final cancellation. OKX shares five requests per two seconds per user across REST and WS. The local REST limit cannot account for WS or other clients.
+
 ## Request-Model Overloads
 
 The following `Trade` methods have typed request-model overloads in addition to the shorter positional signatures:

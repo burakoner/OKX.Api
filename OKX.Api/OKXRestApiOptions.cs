@@ -94,6 +94,16 @@ public class OkxRestApiOptions : RestApiClientOptions
             .AddEndpointLimit("/api/v5/trade/account-rate-limit", 1, TimeSpan.FromSeconds(1), HttpMethod.Get, true)
             .AddEndpointLimit("/api/v5/account/trade-fee", 5, TimeSpan.FromSeconds(2), HttpMethod.Get, true)
             .AddEndpointLimit("/api/v5/account/activate-feature", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
+            .AddEndpointLimit("/api/v5/account/mmp-reset", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
+            .AddEndpointLimit("/api/v5/account/set-auto-loan", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
+            .AddEndpointLimit("/api/v5/account/set-auto-repay", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
+            .AddEndpointLimit("/api/v5/trade/mass-cancel", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
+            .AddEndpointLimit("/api/v5/sprd/mass-cancel", 10, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
+            .AddEndpointLimit("/api/v5/rfq/maker-instrument-settings", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
+            .AddEndpointLimit("/api/v5/copytrading/amend-profit-sharing-ratio", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
+            .AddEndpointLimit("/api/v5/copytrading/first-copy-settings", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
+            .AddEndpointLimit("/api/v5/copytrading/amend-copy-settings", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
+            .AddEndpointLimit("/api/v5/copytrading/stop-copy-trading", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
             .AddEndpointLimit("/api/v5/trade/order", 60, TimeSpan.FromSeconds(2), HttpMethod.Get, true)
             .AddEndpointLimit("/api/v5/trade/orders-pending", 60, TimeSpan.FromSeconds(2), HttpMethod.Get, true)
             .AddEndpointLimit("/api/v5/trade/orders-history", 40, TimeSpan.FromSeconds(2), HttpMethod.Get, true)
@@ -140,8 +150,8 @@ public class OkxRestApiOptions : RestApiClientOptions
             .AddEndpointLimit("/api/v5/trade/orders-algo-history", 20, TimeSpan.FromSeconds(2), HttpMethod.Get, true)
             .AddEndpointLimit("/api/v5/asset/bills", 6, TimeSpan.FromSeconds(1), HttpMethod.Get, true)
             .AddEndpointLimit("/api/v5/asset/bills-history", 1, TimeSpan.FromSeconds(1), HttpMethod.Get, true)
-            .AddPartialEndpointLimit("/api/v5/account/bills-history-archive", 1, TimeSpan.FromSeconds(10), HttpMethod.Post, false, true)
-            .AddPartialEndpointLimit("/api/v5/account/bills-history-archive", 10, TimeSpan.FromSeconds(2), HttpMethod.Get, false, true)
+            .AddEndpointLimit("/api/v5/account/bills-history-archive", 10, TimeSpan.FromSeconds(2), HttpMethod.Get, true),
+            new BillApplicationLimit()
         ];
 #pragma warning restore CS0612 // Type or member is obsolete
 
@@ -160,5 +170,19 @@ public class OkxRestApiOptions : RestApiClientOptions
             RequestTimeout = TimeSpan.FromSeconds(30),
             EncodeQueryString = true,
         };
+    }
+
+    // Never queue a bill application for up to a day under the SDK's default Wait policy.
+    private sealed class BillApplicationLimit : IRateLimiter
+    {
+        private const string Endpoint = "/api/v5/account/bills-history-archive";
+        private readonly RateLimiter _limit = new RateLimiter()
+            .AddEndpointLimit(Endpoint, 12, TimeSpan.FromDays(1), HttpMethod.Post, true);
+
+        public Task<CallResult<int>> LimitRequestAsync(ILogger logger, string endpoint, HttpMethod method, bool signed,
+            SensitiveString? apikey, RateLimitingBehavior limitBehaviour, int requestWeight, CancellationToken ct)
+            => method == HttpMethod.Post && endpoint == Endpoint
+                ? _limit.LimitRequestAsync(logger, endpoint, method, signed, apikey, RateLimitingBehavior.Fail, requestWeight, ct)
+                : Task.FromResult(new CallResult<int>(0));
     }
 }

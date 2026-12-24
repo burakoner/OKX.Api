@@ -277,15 +277,31 @@ public abstract class OkxBaseSocketClient : WebSocketApiClient
             if (!massCancelOrderRequest && !spreadPlaceOrderRequest && !spreadAmendOrderRequest
                 && !spreadCancelOrderRequest && !spreadMassCancelOrderRequest) return false;
 
-            var codeText = data["code"]?.ToString();
-            if (codeText is not null && codeText != "0")
+            if (!OkxResponseCode.TryRead(data["code"], out var code))
             {
-                var message = (string?)data["msg"];
-                if (string.IsNullOrWhiteSpace(message)) message = $"OKX websocket error {codeText}";
-                var queryError = int.TryParse(codeText, out var code)
-                    ? new ServerError(code, message!) : new ServerError($"{codeText}, {message}");
+                callResult = new(new ServerError("Missing or invalid OKX command result code."), data.ToString());
+                return true;
+            }
+            if (code != 0)
+            {
+                var message = data["msg"]?.Type == JTokenType.String ? (string?)data["msg"] : null;
+                if (string.IsNullOrWhiteSpace(message)) message = $"OKX websocket error {code}";
+                callResult = new(new ServerError(code, message!), data.ToString());
+                return true;
+            }
 
-                callResult = new CallResult<T>(queryError, data.ToString());
+            if (massCancelOrderRequest || spreadMassCancelOrderRequest)
+            {
+                if (data["data"] is not JArray { Count: 1 } rows || rows[0] is not JObject row
+                    || row["result"]?.Type != JTokenType.Boolean)
+                {
+                    callResult = new(new ServerError("Expected one OKX mass cancellation result."), data.ToString());
+                    return true;
+                }
+                var accepted = (bool)row["result"]!;
+                var result = (T)(object)new OkxBooleanResponse { Result = accepted };
+                callResult = accepted ? new(result, data.ToString())
+                    : new CallResult<T>(new ServerError("OKX did not confirm mass cancellation."), data.ToString()).As(result);
                 return true;
             }
 

@@ -11,7 +11,8 @@ public record OkxDownloadApplication
     /// false: Does not exist and is generating, can check the download link after 2 hours.
     /// During peak demand, generation may take longer; contact OKX support if it is unavailable after 3 hours.
     /// </summary>
-    [JsonProperty("result")]
+    [JsonProperty("result", Required = Required.Always)]
+    [JsonConverter(typeof(OkxStrictBooleanConverter), true)]
     public bool Result { get; set; }
 
     /// <summary>

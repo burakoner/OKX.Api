@@ -5,5 +5,6 @@ public record OkxAffiliateInviteeRelation
 {
     /// <summary>True for a currently valid direct invite. A lookup error is returned separately.</summary>
     [JsonProperty("isInvitedByMe", Required = Required.Always)]
+    [JsonConverter(typeof(OkxStrictBooleanConverter))]
     public bool IsInvitedByMe { get; set; }
 }

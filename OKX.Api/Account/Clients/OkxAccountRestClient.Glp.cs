@@ -23,7 +23,7 @@ public partial class OkxAccountRestClient
     }
 
     /// <summary>GLP-C eligible instruments for SPOT or PERP. Filter 1 selects all, 2 registered, 3 open.</summary>
-    public Task<RestCallResult<OkxGlpCInstrumentPage>> GetGlpCEligibleInstrumentsAsync(
+    public async Task<RestCallResult<OkxGlpCInstrumentPage>> GetGlpCEligibleInstrumentsAsync(
         string instrumentType, int page, int pageSize, int filterType, string? instrumentId = null, CancellationToken ct = default)
     {
         ValidateGlpCType(instrumentType);
@@ -35,8 +35,11 @@ public partial class OkxAccountRestClient
             ["instType"] = instrumentType, ["page"] = page, ["pageSize"] = pageSize, ["filterType"] = filterType
         };
         query.AddOptional("instId", instrumentId);
-        return ProcessModelRequestAsync<OkxGlpCInstrumentPage>(GetUri("api/v5/users/glp-c/instruments"), HttpMethod.Get, ct,
-            signed: true, queryParameters: query);
+        var result = await ProcessModelRequestAsync<OkxGlpCInstrumentPage>(GetUri("api/v5/users/glp-c/instruments"), HttpMethod.Get, ct,
+            signed: true, queryParameters: query).ConfigureAwait(false);
+        if (result.Success && result.Data == null)
+            return new(result.Request, result.Response, result.Raw ?? "", new ServerError("Missing OKX GLP-C eligibility page."));
+        return result;
     }
 
     /// <summary>

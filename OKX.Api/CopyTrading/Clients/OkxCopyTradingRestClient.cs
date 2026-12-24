@@ -263,13 +263,14 @@ public class OkxCopyTradingRestClient(OkxRestApiClient root) : OkxBaseRestClient
         OkxInstrumentType? instrumentType = null,
         CancellationToken ct = default)
     {
+        ValidateSwapInstrumentType(instrumentType);
         var parameters = new ParameterCollection
         {
             { "profitSharingRatio", profitSharingRatio.ToOkxString() },
         };
         parameters.AddOptionalEnum("instType", instrumentType);
 
-        return ProcessOneRequestAsync<OkxBooleanResponse>(GetUri("api/v5/copytrading/amend-profit-sharing-ratio"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return ProcessBooleanRequestAsync<OkxBooleanResponse>(GetUri("api/v5/copytrading/amend-profit-sharing-ratio"), HttpMethod.Post, ct, bodyParameters: parameters);
     }
 
     /// <summary>
@@ -337,7 +338,7 @@ public class OkxCopyTradingRestClient(OkxRestApiClient root) : OkxBaseRestClient
         parameters.AddEnum("subPosCloseType", positionCloseType);
         parameters.AddOptional("tag", OkxConstants.BrokerId);
 
-        return ProcessOneRequestAsync<OkxBooleanResponse>(GetUri("api/v5/copytrading/first-copy-settings"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return ProcessBooleanRequestAsync<OkxBooleanResponse>(GetUri("api/v5/copytrading/first-copy-settings"), HttpMethod.Post, ct, bodyParameters: parameters);
     }
 
     /// <summary>
@@ -397,7 +398,7 @@ public class OkxCopyTradingRestClient(OkxRestApiClient root) : OkxBaseRestClient
         parameters.AddOptional("slTotalAmt", stopLossTotalAmount?.ToOkxString());
         parameters.AddOptional("tag", OkxConstants.BrokerId);
 
-        return ProcessOneRequestAsync<OkxBooleanResponse>(GetUri("api/v5/copytrading/amend-copy-settings"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return ProcessBooleanRequestAsync<OkxBooleanResponse>(GetUri("api/v5/copytrading/amend-copy-settings"), HttpMethod.Post, ct, bodyParameters: parameters);
     }
 
     /// <summary>
@@ -424,7 +425,7 @@ public class OkxCopyTradingRestClient(OkxRestApiClient root) : OkxBaseRestClient
         parameters.AddEnum("subPosCloseType", positionCloseType);
         parameters.AddOptionalEnum("instType", instrumentType);
 
-        return ProcessOneRequestAsync<OkxBooleanResponse>(GetUri("api/v5/copytrading/stop-copy-trading"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return ProcessBooleanRequestAsync<OkxBooleanResponse>(GetUri("api/v5/copytrading/stop-copy-trading"), HttpMethod.Post, ct, bodyParameters: parameters);
     }
 
     /// <summary>

@@ -68,11 +68,8 @@ public class OkxAffiliateRestClient(OkxRestApiClient root) : OkxBaseRestClient(r
     public async Task<RestCallResult<OkxAffiliateInviteeRelation>> GetInviteeRelationAsync(string uid, CancellationToken ct = default)
     {
         if (uid is null) throw new ArgumentNullException(nameof(uid));
-        var result = await ProcessOneRequestAsync<OkxAffiliateInviteeRelation>(GetUri("api/v5/affiliate/invitee/relation"), HttpMethod.Get, ct,
-            signed: true, queryParameters: new() { ["uid"] = uid }).ConfigureAwait(false);
-        if (result.Success && result.Data == null)
-            return new(result.Request, result.Response, result.Raw ?? "", new ServerError("OKX returned no invitee relationship result."));
-        return result;
+        return await ProcessBooleanRequestAsync<OkxAffiliateInviteeRelation>(GetUri("api/v5/affiliate/invitee/relation"), HttpMethod.Get, ct,
+            queryParameters: new() { ["uid"] = uid }).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -233,6 +233,8 @@ public class OkxTradeSocketClient(OkxWebSocketApiClient root)
     /// <returns></returns>
     public async Task<CallResult<OkxBooleanResponse>> MassCancelAsync(OkxTradeMassCancelRequest request)
     {
+        if (request is null) throw new ArgumentNullException(nameof(request));
+        OkxTradeMassCancelRequest.Validate(request.InstrumentType, request.InstrumentFamily, request.LockInterval);
         var req = new OkxSocketRequest<OkxTradeMassCancelRequest>(_.RequestId().ToString(), OkxSocketOperation.MassCancel, [request]);
         return await _.RootQueryAsync<OkxBooleanResponse>(OkxSocketEndpoint.Private, req, true).ConfigureAwait(false);
     }

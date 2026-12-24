@@ -163,12 +163,13 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         IEnumerable<OkxBlockQuoteProductRequest> products,
         CancellationToken ct = default)
     {
+        if (products is null) throw new ArgumentNullException(nameof(products));
         var parameters = new ParameterCollection();
-        parameters.SetBody(products);
+        // ApiSharp serializes the body more than once. Resolve the source once, after rate limiting.
+        parameters.SetBody((Func<object>)(() => products.ToArray()));
 
-        var result = await ProcessOneRequestAsync<OkxBooleanResponse>(GetUri("api/v5/rfq/maker-instrument-settings"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
-        if (!result) return new RestCallResult<bool?>(result.Request, result.Response, result.Raw ?? "", result.Error);
-        return new RestCallResult<bool?>(result.Request, result.Response, result.Data.Result, result.Raw ?? "", result.Error);
+        var result = await ProcessBooleanRequestAsync<OkxBooleanResponse>(GetUri("api/v5/rfq/maker-instrument-settings"), HttpMethod.Post, ct, bodyParameters: parameters).ConfigureAwait(false);
+        return result.As(result.Data?.Result);
     }
 
     /// <summary>

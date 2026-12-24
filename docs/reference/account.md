@@ -82,9 +82,9 @@ var adjustment = await demoApi.Account.AdjustDemoAccountBalanceAsync(
 - `ApplyBillDataAsync`
 - `GetBillDataAsync`
 
-`ApplyBillDataAsync` applies for unified-account bill data outside the current quarter; OKX limits it to one request per 10 seconds per user ID. `GetBillDataAsync` checks the generated link and has a separate OKX limit of 10 requests per 2 seconds. The client mirrors both limits within each client instance. Both methods require a four-digit year and a valid quarter, and accept multiple bill types which are sent as one comma-separated `type` value. Use `GetBillTypesAsync` for the runtime type/subtype mapping.
+[ApplyBillDataAsync](https://www.okx.com/docs-v5/en/#trading-account-rest-api-apply-bills-details-since-2021) applies for unified-account bill data outside the current quarter. OKX specifies 12 applications per day per user ID. The default local limiter uses a rolling 24-hour window and fails immediately at capacity, even under `Wait`. It cannot track other clients or survive restarts. [GetBillDataAsync](https://www.okx.com/docs-v5/en/#trading-account-rest-api-get-bills-details-since-2021) has a separate limit of 10 queries per 2 seconds. Both methods require a four-digit year and a valid quarter, and accept multiple bill types which are sent as one comma-separated `type` value. Use `GetBillTypesAsync` for the runtime type/subtype mapping.
 
-When `ApplyBillDataAsync` returns `false`, OKX says to check the link after two hours; generation may take longer at peak load and support should be contacted if it is still unavailable after three hours. A generated download link expires after 5.5 hours, and OKX says the same quarter does not need to be applied for again within 30 days.
+A successful `ApplyBillDataAsync` with `Data.Result=false` means generation is pending. The API documents the strings `"true"` and `"false"`; JSON Booleans are also accepted. For a pending file, OKX says to check the link after two hours; generation may take longer at peak load and support should be contacted if it is still unavailable after three hours. A generated download link expires after 5.5 hours, and OKX says the same quarter does not need to be applied for again within 30 days.
 
 ### Configuration and Leverage
 
@@ -135,7 +135,7 @@ For GLP-A/B, start with [GetGlpV2OverviewAsync](https://www.okx.com/docs-v5/en/#
 
 [GLP-C](https://www.okx.com/docs-v5/en/#overview-global-liquidity-program-glp-c) requires a whitelisted account. Each endpoint allows five calls per second per user.
 
-- `GetGlpCEligibleInstrumentsAsync` and `GetGlpCEnrollmentStatisticsAsync` use SPOT or PERP. Identify instruments by type and ID together.
+- `GetGlpCEligibleInstrumentsAsync` and `GetGlpCEnrollmentStatisticsAsync` use SPOT or PERP. Identify instruments by type and ID together. A missing page or a missing, null or non-Boolean `hasNextPage` fails the lookup; do not assume the last page was reached.
 - **EnrollGlpCInstrumentsAsync changes the entire participant's enrollment immediately.** It requires Trade permission. Withdrawal is unsupported. Even with `Success=true`, check both `EnrolledInstruments` and `FailedInstruments` against the requested set. Reconcile ambiguous results before taking further action.
 - `GetGlpCMinuteAssessmentAsync`, `GetGlpCHourlyInstrumentAssessmentAsync` and `GetGlpCHourlyAssessmentSummaryAsync` take inclusive UTC Unix milliseconds within the last 72 hours. Instrument code takes precedence over ID. Hourly summaries return SWAP for PERP. Treat in-progress hours as provisional and delayed data as unavailable.
 
@@ -164,6 +164,8 @@ Legacy contracts are [today performance](https://www.okx.com/docs-v5/en/#overvie
 - `SetCollateralAssetsAsync`
 - `GetCollateralAssetsAsync`
 - `SetSettleCurrencyAsync`
+
+[SetAutoLoanAsync](https://www.okx.com/docs-v5/en/#trading-account-rest-api-set-auto-loan) and [SetAutoRepayAsync](https://www.okx.com/docs-v5/en/#trading-account-rest-api-set-auto-repay) require a single Boolean matching the requested state. A mismatched value remains available in `Data` with `Success=false`. Disabling a setting successfully returns `Data=false`.
 
 ### Options, MMP, and Portfolio Tools
 

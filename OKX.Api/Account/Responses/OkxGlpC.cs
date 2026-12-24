@@ -20,7 +20,8 @@ public record OkxGlpCInstrumentPage
     public int StartIndex { get; set; }
 
     /// <summary>Has Next Page.</summary>
-    [JsonProperty("hasNextPage")]
+    [JsonProperty("hasNextPage", Required = Required.Always)]
+    [JsonConverter(typeof(OkxStrictBooleanConverter))]
     public bool HasNextPage { get; set; }
 
     /// <summary>Rows.</summary>
