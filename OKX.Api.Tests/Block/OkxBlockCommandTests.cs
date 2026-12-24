@@ -1,3 +1,5 @@
+using ApiSharp.Models;
+using ApiSharp.Throttling;
 using Newtonsoft.Json.Linq;
 using OKX.Api.Block;
 using OKX.Api.Common;
@@ -481,5 +483,189 @@ public class OkxBlockCommandTests
         Assert.Equal(180184L, item.BlockTradeId);
         Assert.Equal("00101", Assert.Single(item.Legs).TradeIdText);
         if (success) Assert.Equal(1649670009000L, item.CreateTimestamp);
+    }
+
+    [Theory]
+    [InlineData("2", "1", "0.5", false)]
+    [InlineData("2", "1", "1.5", false)]
+    [InlineData("2", "1", "1.00", true)]
+    [InlineData("0.3", "0.1", "0.20", true)]
+    [InlineData("10", "10", "0.0000000000000000000000000001", false)]
+    [InlineData("79228162514264337593543950335", "79228162514264337593543950335", "1", false)]
+    public async Task GroupExecution_ReconcilesExactSizesWithoutRequestedLegs(
+        string parent, string first, string second, bool success)
+    {
+        using var server = Server(Execute, $$"""
+            {"code":"0","data":[{"rfqId":"41","quoteId":"007","blockTdId":"","cTime":"1697026383085",
+            "legs":[{"instId":"BTC-USDT","px":"100","sz":"{{parent}}","side":"buy","tradeId":""}],
+            "acctAlloc":[{"acct":"0","sCode":"0","blockTdId":"51","legs":[{"sz":"{{first}}","tradeId":"101"}]},
+            {"acct":"sub","sCode":"0","blockTdId":"52","legs":[{"sz":"{{second}}","tradeId":"102"}]}]}]}
+            """);
+
+        var result = await Client(server).ExecuteQuoteAsync("41", "007");
+
+        Assert.Equal(success, result.Success);
+        var item = Assert.Single(result.Data);
+        Assert.Equal(success, item.IsSuccessful);
+        Assert.Equal("102", Assert.Single(item.AccountLevelAllocations[1].Legs).TradeId);
+        if (!success) Assert.Contains("Reconcile", result.Error!.Message);
+        Assert.Single(server.Requests);
+    }
+
+    [Fact]
+    public async Task GroupExecution_SingleLegCannotIgnoreAnExplicitDifferentInstrument()
+    {
+        using var server = Server(Execute, """
+            {"code":"0","data":[{"rfqId":"41","quoteId":"007","blockTdId":"","cTime":"1697026383085",
+            "legs":[{"instId":"BTC-USDT","px":"100","sz":"2","side":"buy","tradeId":""}],
+            "acctAlloc":[{"acct":"sub","sCode":"0","blockTdId":"52",
+            "legs":[{"instId":"ETH-USDT","sz":"2","tradeId":"102"}]}]}]}
+            """);
+
+        var result = await Client(server).ExecuteQuoteAsync("41", "007");
+
+        Assert.False(result.Success);
+        Assert.False(Assert.Single(result.Data).IsSuccessful);
+        Assert.Single(server.Requests);
+    }
+
+    private static JObject GroupExecution() => JObject.Parse("""
+        {"code":"0","data":[{"rfqId":"41","quoteId":"007","blockTdId":"","cTime":"1697026383085",
+        "legs":[{"instId":"BTC-USDT","px":"100","sz":"2","side":"buy","fee":"-0.03","feeCcy":"USDT","tradeId":""},
+                {"instId":"ETH-USDT","px":"50","sz":"4","side":"sell","fee":"0.01","feeCcy":"USDT","tradeId":""}],
+        "acctAlloc":[{"acct":"0","sCode":"0","blockTdId":"51","legs":[
+            {"instId":"ETH-USDT","sz":"2","tradeId":"101","fee":"0.02","feeCcy":"USDT"},
+            {"instId":"BTC-USDT","sz":"1","tradeId":"102","fee":"-0.01","feeCcy":"USDT"}]},
+            {"acct":"sub","sCode":"0","blockTdId":"52","legs":[
+            {"instId":"BTC-USDT","sz":"1.00","tradeId":"103","fee":"-0.0200","feeCcy":"USDT"},
+            {"instId":"ETH-USDT","sz":"2","tradeId":"104","fee":"-0.01","feeCcy":"USDT"}]}]}]}
+        """);
+
+    [Theory]
+    [InlineData("1", "2", "-0.02", "-0.01", true)]
+    [InlineData("2", "1", "-0.02", "-0.01", false)]
+    [InlineData("1", "2", "-0.01", "-0.02", false)]
+    [InlineData("1", "2", "-0.02", "0.01", false)]
+    [InlineData("1", "2", "-0.02000000000000000000000000000", "-0.01", true)]
+    public async Task GroupExecution_MatchesReorderedLegsPerInstrument(
+        string btcSize, string ethSize, string btcFee, string ethFee, bool success)
+    {
+        var reply = GroupExecution();
+        var legs = reply.SelectToken("data[0].acctAlloc[1].legs")!;
+        legs[0]!["sz"] = btcSize;
+        legs[1]!["sz"] = ethSize;
+        legs[0]!["fee"] = btcFee;
+        legs[1]!["fee"] = ethFee;
+        using var server = Server(Execute, reply.ToString());
+
+        var result = await Client(server).ExecuteQuoteAsync("41", "007",
+            [new() { InstrumentId = "ETH-USDT", Size = "4" }, new() { InstrumentId = Instrument, Size = "2.00" }]);
+
+        Assert.Equal(success, result.Success);
+        var item = Assert.Single(result.Data);
+        Assert.Equal(success, item.IsSuccessful);
+        Assert.Null(item.BlockTradeId);
+        Assert.Equal("52", item.AccountLevelAllocations[1].BlockTradeId);
+        Assert.Equal(["103", "104"], item.AccountLevelAllocations[1].Legs.Select(leg => leg.TradeId));
+        Assert.Empty(result.Raw!);
+        Assert.Single(server.Requests);
+    }
+
+    [Theory]
+    [InlineData("legs[1].instId", "BTC-USDT")]
+    [InlineData("acctAlloc[0].legs[0].instId", "BTC-USDT")]
+    [InlineData("acctAlloc[0].legs[0].instId", "SOL-USDT")]
+    [InlineData("acctAlloc[0].legs[0].instId", null)]
+    [InlineData("acctAlloc[1].legs[0].instId", "")]
+    [InlineData("acctAlloc[1].acct", "0")]
+    [InlineData("acctAlloc[0].legs[0].sz", "0")]
+    [InlineData("acctAlloc[0].legs[0].sz", "-2")]
+    [InlineData("acctAlloc[1].legs[0].feeCcy", "BTC")]
+    [InlineData("legs[0].fee", "-0.03000000000000000000000000001")]
+    [InlineData("acctAlloc[0].legs[1].fee", "-0.01000000000000000000000000001")]
+    public async Task GroupExecution_RejectsAmbiguousLegsOrInconsistentFees(string path, string? value)
+    {
+        var reply = GroupExecution();
+        var field = reply.SelectToken("data[0]." + path)!;
+        if (value == null) field.Parent!.Remove();
+        else field.Replace(value);
+        using var server = Server(Execute, reply.ToString());
+
+        var result = await Client(server).ExecuteQuoteAsync("41", "007");
+
+        Assert.False(result.Success);
+        var item = Assert.Single(result.Data);
+        Assert.False(item.IsSuccessful);
+        Assert.Equal(2, item.AccountLevelAllocations.Count);
+        Assert.Contains("Reconcile", result.Error!.Message);
+        Assert.Single(server.Requests);
+    }
+
+    [Theory]
+    [InlineData("0", true)]
+    [InlineData("-0.00", true)]
+    [InlineData("0.0000000000000000000000000001", false)]
+    public async Task GroupExecution_ChecksEvenZeroNetFees(string fee, bool success)
+    {
+        var reply = GroupExecution();
+        reply.SelectToken("data[0].legs[1].fee")!.Replace(fee);
+        reply.SelectToken("data[0].acctAlloc[1].legs[1].fee")!.Replace("-0.02");
+        using var server = Server(Execute, reply.ToString());
+        var result = await Client(server).ExecuteQuoteAsync("41", "007");
+        Assert.Equal(success, result.Success);
+        Assert.Equal(success, Assert.Single(result.Data).IsSuccessful);
+        Assert.Single(server.Requests);
+    }
+
+    [Theory]
+    [InlineData("fee", "0.01", true)]
+    [InlineData("feeCcy", "0.01", true)]
+    [InlineData("fee", "0.02", false)]
+    [InlineData("feeCcy", "0.02", false)]
+    public async Task GroupExecution_IncompleteBtcFeeDoesNotSuppressEthCheck(string missing, string ethFee, bool success)
+    {
+        var reply = GroupExecution();
+        reply.SelectToken("data[0].acctAlloc[1].legs[0]." + missing)!.Parent!.Remove();
+        reply.SelectToken("data[0].legs[1].fee")!.Replace(ethFee);
+        using var server = Server(Execute, reply.ToString());
+
+        var result = await Client(server).ExecuteQuoteAsync("41", "007");
+
+        Assert.Equal(success, result.Success);
+        Assert.Equal(success, Assert.Single(result.Data).IsSuccessful);
+        Assert.Single(server.Requests);
+    }
+
+    [Theory]
+    [InlineData("51000")]
+    [InlineData("0")]
+    public async Task GroupExecution_AccountStatusCannotContradictSuccess(string code)
+    {
+        var reply = GroupExecution();
+        reply.SelectToken("data[0].acctAlloc[1]")!["errorCode"] = code;
+        using var server = Server(Execute, reply.ToString());
+        var result = await Client(server).ExecuteQuoteAsync("41", "007");
+        var item = Assert.Single(result.Data);
+        Assert.Equal(code, item.AccountLevelAllocations[1].Code);
+        Assert.Equal(code == "0", result.Success);
+        Assert.Equal(result.Success, item.IsSuccessful);
+        Assert.Single(server.Requests);
+    }
+
+    [Fact]
+    public async Task Execution_ThirdRequestInThreeSecondsIsLimitedLocally()
+    {
+        using var server = Server(Execute, Empty);
+        var api = new OkxRestApiClient(new OkxRestApiOptions(new OkxApiCredentials("key", "secret", "pass"))
+        {
+            BaseAddress = server.BaseAddress, AutoTimestamp = false, RateLimitingBehavior = RateLimitingBehavior.Fail
+        }).Block;
+
+        await api.ExecuteQuoteAsync("41", "007");
+        await api.ExecuteQuoteAsync("42", "008");
+        var third = await api.ExecuteQuoteAsync("43", "009");
+
+        Assert.IsType<ClientRateLimitError>(third.Error);
+        Assert.Equal(2, server.Requests.Count);
     }
 }

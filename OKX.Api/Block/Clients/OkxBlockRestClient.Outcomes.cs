@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace OKX.Api.Block;
 
 public partial class OkxBlockRestClient
@@ -250,12 +252,78 @@ public partial class OkxBlockRestClient
             leg["side"] is JValue { Value: "buy" or "sell" } && PositiveAmount(leg["px"]) && PositiveAmount(leg["sz"]) &&
             (group || IsId(leg["tradeId"])))) return false;
         if (!group) return IsId(row["blockTdId"]) && row["acctAlloc"] is null or JArray { Count: 0 };
+        return GroupExecutionMatches(legs, (JArray)row["acctAlloc"]!);
+    }
+
+    private static bool GroupExecutionMatches(JArray legs, JArray allocations)
+    {
+        var fills = new Dictionary<string, List<JObject>>(StringComparer.Ordinal);
+        foreach (JObject leg in legs)
+        {
+            var instrument = (string)leg["instId"]!;
+            if (fills.ContainsKey(instrument)) return false;
+            fills.Add(instrument, []);
+        }
+
         var accounts = new HashSet<string>(StringComparer.Ordinal);
-        return ((JArray)row["acctAlloc"]!).All(token => token is JObject account &&
-            account["acct"] is JValue { Value: string name } && !string.IsNullOrWhiteSpace(name) && accounts.Add(name) &&
-            OkxResponseCode.TryRead(account["sCode"], out var code) && code == 0 && IsId(account["blockTdId"]) &&
-            account["legs"] is JArray children && children.Count == legs.Count &&
-            children.All(child => child is JObject part && IsId(part["tradeId"]) && PositiveAmount(part["sz"])));
+        foreach (var token in allocations)
+        {
+            if (token is not JObject account || account["acct"] is not JValue { Value: string name } ||
+                string.IsNullOrWhiteSpace(name) || !accounts.Add(name) ||
+                !OkxResponseCode.TryRead(account["sCode"], out var code) || code != 0 || !IsId(account["blockTdId"]) ||
+                account["legs"] is not JArray children || children.Count != legs.Count) return false;
+            // Trade history's errorCode maps to the same public Code as Execute Quote's sCode.
+            if (account["errorCode"] is { } alias && (!OkxResponseCode.TryRead(alias, out var other) || other != 0))
+                return false;
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var child in children)
+            {
+                if (child is not JObject part || !IsId(part["tradeId"]) || !PositiveAmount(part["sz"])) return false;
+                // A missing instrument is unambiguous only for a single-leg group.
+                var id = part["instId"] ?? (legs.Count == 1 ? legs[0]!["instId"] : null);
+                if (id is not JValue { Value: string instrument } || !seen.Add(instrument) ||
+                    !fills.TryGetValue(instrument, out var parts)) return false;
+                parts.Add(part);
+            }
+        }
+
+        return legs.Cast<JObject>().All(leg => TotalsMatch(leg, fills[(string)leg["instId"]!]));
+    }
+
+    private static bool TotalsMatch(JObject parent, List<JObject> fills)
+    {
+        // All amounts must fit the decimal model exactly. Sum as integers to avoid rounding or overflow.
+        const int scale = 28;
+        var size = Units((string)parent["sz"]!, scale);
+        foreach (var fill in fills) size -= Units((string)fill["sz"]!, scale);
+        if (!size.IsZero) return false;
+
+        var fee = BigInteger.Zero;
+        string? currency = null;
+        var comparable = true;
+        foreach (var leg in fills.Append(parent))
+        {
+            if (leg["fee"] is null or { Type: JTokenType.Null } or JValue { Value: "" })
+            {
+                comparable = false;
+                continue;
+            }
+            if (leg["fee"] is not JValue { Value: string text } ||
+                !decimal.TryParse(text, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+                    CultureInfo.InvariantCulture, out var amount) ||
+                !SameNumber(text.StartsWith("-", StringComparison.Ordinal) ? text.Substring(1) : text,
+                    Math.Abs(amount).ToString(CultureInfo.InvariantCulture))) return false;
+
+            if (leg["feeCcy"] is not JValue { Value: string unit } || string.IsNullOrWhiteSpace(unit))
+                comparable = false;
+            else if (currency != null && currency != unit) return false;
+            else currency = unit;
+
+            var units = Units(text, scale);
+            fee += ReferenceEquals(leg, parent) ? -units : units;
+        }
+        return !comparable || fee.IsZero;
     }
 
     private static bool PositiveAmount(JToken? value) => value is JValue { Value: string text } &&

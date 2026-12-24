@@ -49,18 +49,12 @@ public partial class OkxBlockRestClient
         // Scale to a common integer unit; dividing or rounding decimal ratios can hide a size mismatch.
         var sizes = legs.Select(leg => leg.Size).Concat(accounts.SelectMany(a => a.Legs).Select(leg => leg.Size));
         var scale = sizes.Max(s => s.Contains(".") ? s.Length - s.IndexOf('.') - 1 : 0);
-        BigInteger Units(string size)
-        {
-            var parts = size.Split('.');
-            var fraction = parts.Length == 2 ? parts[1] : "";
-            return BigInteger.Parse(parts[0] + fraction.PadRight(scale, '0'), CultureInfo.InvariantCulture);
-        }
 
-        var totals = legs.ToDictionary(leg => leg.InstrumentId, leg => Units(leg.Size));
+        var totals = legs.ToDictionary(leg => leg.InstrumentId, leg => Units(leg.Size, scale));
         var remaining = new Dictionary<string, BigInteger>(totals);
         foreach (var account in accounts)
         {
-            var allocated = account.Legs.ToDictionary(leg => leg.InstrumentId, leg => Units(leg.Size));
+            var allocated = account.Legs.ToDictionary(leg => leg.InstrumentId, leg => Units(leg.Size, scale));
             var first = allocated.First();
             foreach (var leg in allocated)
             {
@@ -89,5 +83,12 @@ public partial class OkxBlockRestClient
             data.Add(entry with { });
         }
         return product with { Data = data };
+    }
+
+    private static BigInteger Units(string size, int scale)
+    {
+        var parts = size.Split('.');
+        var fraction = parts.Length == 2 ? parts[1].TrimEnd('0') : "";
+        return BigInteger.Parse(parts[0] + fraction.PadRight(scale, '0'), CultureInfo.InvariantCulture);
     }
 }

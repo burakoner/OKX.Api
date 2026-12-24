@@ -108,14 +108,15 @@ public partial class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClie
 
     /// <summary>
     /// Execute a quote as the RFQ creator. Check account outcomes even on failure. Never replay an uncertain fill.
+    /// Group fills must match the reported size and comparable fee totals for each instrument.
     /// </summary>
-    /// <param name="rfqId">RFQ ID .</param>
+    /// <param name="rfqId">RFQ ID.</param>
     /// <param name="quoteId">Quote ID.</param>
     /// <param name="legs">An Array of objects containing the execution size of each leg of the RFQ.
-    /// The ratio of the leg sizes needs to be the same as the RFQ.
+    /// Keep the RFQ leg ratio. Group RFQs require full sizes.
     /// *Note: tgtCcy and side of each leg will be same as ones in the RFQ. px will be the same as the ones in the Quote.</param>
     /// <param name="ct">Cancellation Token</param>
-    /// <returns></returns>
+    /// <returns>One trade on confirmation. Inspect any returned account allocations even on failure.</returns>
     public async Task<RestCallResult<List<OkxBlockTrade>>> ExecuteQuoteAsync(
         string rfqId,
         string quoteId,

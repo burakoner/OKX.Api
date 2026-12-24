@@ -102,6 +102,7 @@ public class OkxRestApiOptions : RestApiClientOptions
             .AddEndpointLimit("/api/v5/account/set-auto-repay", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
             .AddEndpointLimit("/api/v5/trade/mass-cancel", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
             .AddEndpointLimit("/api/v5/sprd/mass-cancel", 10, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
+            .AddEndpointLimit("/api/v5/rfq/execute-quote", 2, TimeSpan.FromSeconds(3), HttpMethod.Post, true)
             .AddEndpointLimit("/api/v5/rfq/maker-instrument-settings", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
             .AddEndpointLimit("/api/v5/copytrading/amend-profit-sharing-ratio", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
             .AddEndpointLimit("/api/v5/copytrading/first-copy-settings", 5, TimeSpan.FromSeconds(2), HttpMethod.Post, true)
