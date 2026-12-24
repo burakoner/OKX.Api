@@ -157,11 +157,17 @@ var precheck = await api.Trade.OrderPrecheckAsync(new OkxTradeOrderPrecheckReque
 });
 ```
 
+### Batch order inputs
+
+REST and WebSocket [Place and Amend](#order-acknowledgements-and-partial-failure) accept 1–20 orders per batch. The client copies each order and its attached legs before reading the next order. An iterator may reuse a request or leg object between yields. Do not first collect repeated references with `ToList()` or `ToArray()`: values already overwritten before the call cannot be recovered. Do not change objects concurrently.
+
+Batch inputs are read **before** local rate checks. Even if validation or throttling prevents a send, a one-shot input may already be consumed. Keep independent copies if you need to use the values again. Never blindly replay an uncertain submission.
+
 ### REST attached orders
 
-[Place](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-order), [batch place](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-multiple-orders), [amend](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-order), [batch amend](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-multiple-orders) and [precheck](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-order-precheck) accept `attachAlgoOrds`. The REST client reads the supplied sequence once per request before signing. Batch parents sharing the same sequence instance use the same snapshot. A failure reading any attachment stops the entire request before transmission.
+[Place](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-order), [batch place](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-place-multiple-orders), [amend](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-order), [batch amend](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-amend-multiple-orders) and [precheck](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-order-precheck) accept `attachAlgoOrds`. Each leg is copied as it is read, before signing. A failure reading any attachment stops the entire request before transmission.
 
-**For separate calls, materialize a one-shot source before the first call.** For example, use `var protection = source.ToArray();` before precheck and pass that array to both precheck and placement. A consumed iterator cannot be recovered. Do not mutate order objects during a request. Confirm the resulting order state separately. This change does not establish WebSocket support for attached orders.
+For a batch, arrays and lists are copied for each parent. A shared non-list iterator is read only once per batch: use a distinct iterator per parent if their protection differs. **For separate calls**, use `var protection = source.Select(leg => leg with { }).ToArray();` before precheck and pass that array to both precheck and placement. Confirm the resulting order state separately. WebSocket serialization is retained for compatibility; its Place and Amend tables do not document attached orders.
 
 ### Order and transaction queries
 

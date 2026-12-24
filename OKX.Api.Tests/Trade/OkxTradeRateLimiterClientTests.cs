@@ -134,6 +134,52 @@ public class OkxTradeRateLimiterClientTests
     }
 
     [Fact]
+    public async Task BatchLimit_AllowsTwentyAndStopsReadingAtTheFirstExcessOrder()
+    {
+        static IEnumerable<OkxTradeOrderPlaceRequest> TooMany()
+        {
+            for (var i = 0; i < 21; i++) yield return Place();
+            throw new InvalidOperationException("Read past the batch limit.");
+        }
+
+        using var server = CreateServer();
+        var rest = CreateRest(server, null);
+        using var socket = new RecordingSocketClient(null);
+        await Assert.ThrowsAsync<ArgumentException>(() => rest.Trade.PlaceOrdersAsync(TooMany()));
+        await Assert.ThrowsAsync<ArgumentException>(() => socket.Trade.PlaceOrdersAsync(TooMany()));
+        Assert.Empty(server.Requests);
+        Assert.Empty(socket.Commands);
+        Assert.True((await socket.Trade.PlaceOrdersAsync(TooMany().Take(20))).Success);
+        Assert.Equal(20, SerializeCommand(Assert.Single(socket.Commands))["args"]!.Count());
+    }
+
+    [Fact]
+    public async Task MutableBatch_ValidatesFirstRowBeforeReuseAndChargesOnlyValidCommands()
+    {
+        using var server = CreateServer();
+        var guard = CreateLimiter(accountLimit: 1);
+        var rest = CreateRest(server, guard);
+        using var socket = new RecordingSocketClient(guard);
+        static IEnumerable<OkxTradeOrderPlaceRequest> InvalidFirst()
+        {
+            var order = Place() with { InstrumentId = null, InstrumentIdCode = null };
+            yield return order;
+            order.InstrumentId = "BTC-USDT-SWAP";
+            order.InstrumentIdCode = 101;
+            yield return order;
+        }
+
+        await Assert.ThrowsAsync<ArgumentException>(() => rest.Trade.PlaceOrdersAsync(InvalidFirst()));
+        await Assert.ThrowsAsync<ArgumentException>(() => socket.Trade.PlaceOrdersAsync(InvalidFirst()));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rest.Trade.AmendOrdersAsync([Amend()], new CancellationToken(true)));
+        Assert.Empty(server.Requests);
+        Assert.Empty(socket.Commands);
+        Assert.True((await socket.Trade.PlaceOrdersAsync([Place()])).Success);
+        Assert.IsType<ClientRateLimitError>((await rest.Trade.PlaceOrdersAsync([Place()])).Error);
+        Assert.Empty(server.Requests);
+    }
+
+    [Fact]
     public async Task ExhaustedPlaceAmendBudget_DoesNotBlockCancellation()
     {
         var limiter = CreateLimiter(accountLimit: 1);

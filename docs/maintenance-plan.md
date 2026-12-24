@@ -1,5 +1,20 @@
 # Maintenance Execution Contract
 
+## December 24 pre-release review
+
+Reviewed `1dd5dd0..7059447` (5.6.1001 to the 5.6.1224 candidate). **Publication remains on hold.** The findings below were reproduced offline; they are not reports of live incidents.
+
+1. **R1 complete** — [Trade batch inputs](./reference/trade.md#batch-order-inputs). Capture each REST/WS Place and Amend request and its protection before advancing the parent iterator. Copy individual legs on REST single orders and precheck too. This supersedes F1's deferred snapshot timing for batches: protection can be consumed before local rate checks. No change to WS field support.
+2. **R2 next** — Check every enumerable REST body for repeated serialization, starting with Grid place/amend, recurring buy, RFQ creation and both one-click repayments. Verify signed contents, not just signatures.
+3. **R3** — Keep WebSocket login credentials and payloads out of SDK and client logs. Check Trace and error paths.
+4. **R4** — Reconcile Trade acknowledgements against known submitted IDs without relying on row order or losing partial outcomes.
+5. **Review checkpoint** — Recheck R1–R4 against current contracts, test evidence and documentation; revise the remaining scope and order.
+6. **R5** — Require complete command-specific outcomes on Spread, Algo and DCA; audit similar mutations without rejecting valid empty query results.
+7. **R6** — Check Amend targets, positive quantities and string serialization of Algo IDs.
+8. **Final review** — Verify compatibility, docs, both targets, offline suite and the final package against the release commit.
+
+R1 evidence: all nine initial regressions failed before the fix. Signed loopback requests and captured WS commands reproduced duplicated instruments, amendment IDs and TP levels. Twelve tests now cover those paths, pre-cancellation, invalid first rows, quota handling and the 20-order boundary. All 408 Trade and 1,086 offline tests passed. Release builds of both library targets, examples and tests passed without warnings. No live orders or publication.
+
 ## December 24 review follow-up
 
 Review baseline `ea28aa4`. Hold publication until the safety findings are resolved and reviewed.
@@ -11,7 +26,7 @@ Review baseline `ea28aa4`. Hold publication until the safety findings are resolv
 5. **F5 complete** — Validate [GLP-C enrollment identities](./reference/account.md#glp-c-enrollment). Preserve partial results and do not replay enrollment.
 6. **Algo cancellation complete** — Reproduced the empty signed payload path and checked the [current cancellation contract](./reference/algo.md#cancel-algo-orders). Verify actual order state before retrying.
 7. **REST error privacy complete** — Enforce [response body opt-in](./getting-started/authentication.md#rest-error-bodies) centrally and remove raw fallback text and parser input from error diagnostics.
-8. **Next, before publication** — Review compatibility, documentation and outstanding risks across F1–F5, Algo cancellation and REST error handling. Publication remains on hold.
+8. **Review complete** — See the [pre-release review](#december-24-pre-release-review) for remaining risks and the release hold.
 
 F1 evidence: eight loopback cases reproduced empty protection arrays before the fix despite valid signatures. Eleven new regressions cover these paths, split TP/SL ordering, pre-cancellation and failed enumeration. All 360 Trade and 852 offline tests pass. Release builds for both netstandard targets and examples pass without warnings. No live exchange operations, WebSocket changes, version bump or publication.
 

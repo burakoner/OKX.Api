@@ -37,6 +37,51 @@ public class OkxTradeAcknowledgementTests
         }
     }
 
+    [Fact]
+    public async Task MutableSocketPlaceBatch_PreservesEachInstrumentAndSize()
+    {
+        using var socket = new Socket(JObject.Parse("""{"code":"0","data":[{"ordId":"11","sCode":"0"},{"ordId":"22","sCode":"0"}]}"""));
+        var order = Place();
+        IEnumerable<OkxTradeOrderPlaceRequest> Orders()
+        {
+            yield return order;
+            order.InstrumentIdCode = 202;
+            order.Size = 2;
+            yield return order;
+        }
+
+        Assert.True((await socket.Trade.PlaceOrdersAsync(Orders(), 123456)).Success);
+        Assert.Equal(1, socket.Sent);
+        Assert.Equal("123456", (string?)socket.Command!["expTime"]);
+        var args = socket.Command["args"]!;
+        Assert.Equal(new long[] { 101, 202 }, args.Select(row => (long)row["instIdCode"]!));
+        Assert.Equal(new[] { "1", "2" }, args.Select(row => (string?)row["sz"]));
+        Assert.All(args, row => Assert.Null(row["instId"]));
+        Assert.Equal("BTC-USDT", order.InstrumentId);
+    }
+
+    [Fact]
+    public async Task MutableSocketAmendBatch_PreservesEachOrderAndRequestId()
+    {
+        using var socket = new Socket(JObject.Parse("""{"code":"0","data":[{"ordId":"11","sCode":"0"},{"ordId":"22","sCode":"0"}]}"""));
+        static IEnumerable<OkxTradeOrderAmendRequest> Orders()
+        {
+            var order = new OkxTradeOrderAmendRequest { InstrumentIdCode = 101, OrderId = 11, RequestId = "a", NewPrice = 10 };
+            yield return order;
+            order.OrderId = 22;
+            order.RequestId = "b";
+            order.NewPrice = 20;
+            yield return order;
+        }
+
+        Assert.True((await socket.Trade.AmendOrdersAsync(Orders())).Success);
+        Assert.Equal(1, socket.Sent);
+        var args = socket.Command!["args"]!;
+        Assert.Equal(new[] { "11", "22" }, args.Select(row => (string?)row["ordId"]));
+        Assert.Equal(new[] { "a", "b" }, args.Select(row => (string?)row["reqId"]));
+        Assert.Equal(new[] { "10", "20" }, args.Select(row => (string?)row["newPx"]));
+    }
+
     [Theory]
     [InlineData("""{"code":"0"}""")]
     [InlineData("""{"code":"0","data":null}""")]

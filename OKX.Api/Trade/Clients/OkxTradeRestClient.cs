@@ -168,7 +168,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         var parameters = new ParameterCollection();
         parameters.SetBody((Func<object>)(() =>
         {
-            payload.AttachedAlgoOrders = payload.AttachedAlgoOrders?.ToArray();
+            payload.AttachedAlgoOrders = payload.AttachedAlgoOrders?.Select(leg => leg with { }).ToArray();
             return payload;
         }));
 
@@ -189,27 +189,24 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     {
         if (orders is null) throw new ArgumentNullException(nameof(orders));
 
-        var orderList = orders.ToList();
-        if (orderList.Count is < 1 or > 20)
-            throw new ArgumentException("Place multiple orders requires between 1 and 20 orders.", nameof(orders));
+        if (ct.IsCancellationRequested) return CancelledBatch<OkxTradeOrderPlaceResponse>(ct);
 
-        foreach (var order in orderList)
-            order.ValidateRestPlace(allowSpeedBump: true);
-
-        var payload = orderList.Select(order => order with
+        var attachments = new OkxTradeAttachments<OkxTradeOrderPlaceRequestAttachedAlgo>(leg => leg with { });
+        var payload = OkxTradeBatch.Capture(orders, order =>
         {
-            InstrumentIdCode = null,
-            Tag = OkxConstants.BrokerId,
-        }).ToList();
+            if (order is null)
+                throw new ArgumentException("Place orders cannot contain null entries.", nameof(orders));
+            order.ValidateRestPlace(allowSpeedBump: true);
+            return order with
+            {
+                InstrumentIdCode = null,
+                Tag = OkxConstants.BrokerId,
+                AttachedAlgoOrders = attachments.Capture(order.AttachedAlgoOrders)
+            };
+        }, nameof(orders));
 
         var parameters = new ParameterCollection();
-        parameters.SetBody((Func<object>)(() =>
-        {
-            var attachments = new AttachmentSnapshots<OkxTradeOrderPlaceRequestAttachedAlgo>();
-            foreach (var order in payload)
-                order.AttachedAlgoOrders = attachments.Get(order.AttachedAlgoOrders);
-            return payload;
-        }));
+        parameters.SetBody(payload);
 
         return SendTradeListAsync<OkxTradeOrderPlaceResponse>("api/v5/trade/batch-orders", parameters, payload.Count,
             payload.Select(order => PlaceRateLimitOrder(order.InstrumentId, order.OrderType)), OkxTradeRateLimitOperation.Place, ct);
@@ -339,26 +336,23 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     {
         if (orders is null) throw new ArgumentNullException(nameof(orders));
 
-        var orderList = orders.ToList();
-        if (orderList.Count is < 1 or > 20)
-            throw new ArgumentException("Amend multiple orders requires between 1 and 20 orders.", nameof(orders));
+        if (ct.IsCancellationRequested) return CancelledBatch<OkxTradeOrderAmend>(ct);
 
-        foreach (var order in orderList)
+        var attachments = new OkxTradeAttachments<OkxTradeOrderAmendRequestAttachedAlgo>(leg => leg with { });
+        var payload = OkxTradeBatch.Capture(orders, order =>
         {
             if (order is null)
                 throw new ArgumentException("Amend orders cannot contain null entries.", nameof(orders));
             order.Validate();
-        }
+            return order with
+            {
+                InstrumentIdCode = null,
+                AttachedAlgoOrders = attachments.Capture(order.AttachedAlgoOrders)
+            };
+        }, nameof(orders));
 
         var parameters = new ParameterCollection();
-        var payload = orderList.Select(order => order with { InstrumentIdCode = null }).ToList();
-        parameters.SetBody((Func<object>)(() =>
-        {
-            var attachments = new AttachmentSnapshots<OkxTradeOrderAmendRequestAttachedAlgo>();
-            foreach (var order in payload)
-                order.AttachedAlgoOrders = attachments.Get(order.AttachedAlgoOrders);
-            return payload;
-        }));
+        parameters.SetBody(payload);
 
 #pragma warning disable CS0618 // instId is still required for REST batch amendment.
         return SendTradeListAsync<OkxTradeOrderAmend>("api/v5/trade/amend-batch-orders", parameters, payload.Count,
@@ -370,25 +364,18 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         => new(instrumentId, isMmp: orderType is OkxTradeOrderType.MarketMakerProtection or OkxTradeOrderType.MarektMakerProtectionAndPostOnly);
 
     // ApiSharp resolves Func<object> after rate limiting and before its repeated serialization passes.
-    private static Func<object>? PrepareAttachments<T>(IEnumerable<T>? source)
-        => source == null ? null : () => source.ToArray();
+    private static Func<object>? PrepareAttachments(IEnumerable<OkxTradeOrderPlaceRequestAttachedAlgo>? source)
+        => source == null ? null : () => source.Select(leg => leg with { }).ToArray();
 
-    // A batch can share one single-use sequence between multiple parent orders.
-    private sealed class AttachmentSnapshots<T>
-    {
-        private readonly List<(IEnumerable<T> Source, T[] Items)> _snapshots = [];
+    private static Func<object>? PrepareAttachments(IEnumerable<OkxTradeOrderAmendRequestAttachedAlgo>? source)
+        => source == null ? null : () => source.Select(leg => leg with { }).ToArray();
 
-        public T[]? Get(IEnumerable<T>? source)
-        {
-            if (source is null) return null;
-            foreach (var snapshot in _snapshots)
-                if (ReferenceEquals(snapshot.Source, source)) return snapshot.Items;
-
-            var items = source.ToArray();
-            _snapshots.Add((source, items));
-            return items;
-        }
-    }
+    // Batch legs are read before throttling. Preserve the existing cancellation result
+    // (or cancelled task with the opt-in Trade guard) without draining a one-shot input.
+    private Task<RestCallResult<List<T>>> CancelledBatch<T>(CancellationToken ct)
+        => Options.TradeRateLimiter is null
+            ? Task.FromResult(new RestCallResult<List<T>>(new CancellationRequestedError()))
+            : Task.FromCanceled<RestCallResult<List<T>>>(ct);
 
     private async Task<RestCallResult<T>> SendTradeOneAsync<T>(string endpoint, ParameterCollection parameters,
         IEnumerable<OkxTradeRateLimitOrder> orders, OkxTradeRateLimitOperation operation, CancellationToken ct) where T : OkxRestApiErrorBase

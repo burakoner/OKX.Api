@@ -96,6 +96,119 @@ public class OkxTradeAttachedAlgoRestTests
     }
 
     [Fact]
+    public async Task MutablePlaceBatch_CapturesEachParentAndItsStopBeforeAdvancing()
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["POST /api/v5/trade/batch-orders"] = """{"code":"0","data":[{"ordId":"1","sCode":"0"},{"ordId":"2","sCode":"0"}]}"""
+        });
+        var stop = new OkxTradeOrderPlaceRequestAttachedAlgo { StopLossTriggerPrice = 41000m, StopLossOrderPrice = "-1" };
+        var order = Order([stop]) with { InstrumentIdCode = 101 };
+        IEnumerable<OkxTradeOrderPlaceRequest> Orders()
+        {
+            yield return order;
+            order.InstrumentId = "ETH-USDT-SWAP";
+            order.Size = 2;
+            order.Price = 2500;
+            stop.StopLossTriggerPrice = 2400;
+            yield return order;
+        }
+
+        Assert.True((await Trade(server).PlaceOrdersAsync(Orders())).Success);
+        var batch = SignedBody(server, "batch-orders");
+        Assert.Equal(new[] { Instrument, "ETH-USDT-SWAP" }, batch.Select(row => (string?)row["instId"]));
+        Assert.Equal(new[] { "1", "2" }, batch.Select(row => (string?)row["sz"]));
+        Assert.Equal(new[] { "41000", "2400" }, batch.Select(row => (string?)row["attachAlgoOrds"]![0]!["slTriggerPx"]));
+        Assert.All(batch, row => Assert.Null(row["instIdCode"]));
+        Assert.Equal(101, order.InstrumentIdCode);
+        Assert.Same(stop, Assert.Single(order.AttachedAlgoOrders!));
+    }
+
+    [Fact]
+    public async Task MutableAmendBatch_CapturesEachTargetAndItsAttachment()
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["POST /api/v5/trade/amend-batch-orders"] = """{"code":"0","data":[{"ordId":"11","sCode":"0"},{"ordId":"22","sCode":"0"}]}"""
+        });
+        var leg = new OkxTradeOrderAmendRequestAttachedAlgo { AttachedAlgoId = "111", NewStopLossTriggerPrice = "41000" };
+#pragma warning disable CS0618 // Required for REST.
+        var order = new OkxTradeOrderAmendRequest { InstrumentId = Instrument, OrderId = 11, AttachedAlgoOrders = Drain(leg) };
+#pragma warning restore CS0618
+        IEnumerable<OkxTradeOrderAmendRequest> Orders()
+        {
+            yield return order;
+            order.OrderId = 22;
+            leg.AttachedAlgoId = "222";
+            order.AttachedAlgoOrders = Drain(leg);
+            yield return order;
+        }
+
+        Assert.True((await Trade(server).AmendOrdersAsync(Orders())).Success);
+        var batch = SignedBody(server, "amend-batch-orders");
+        Assert.Equal(new[] { "11", "22" }, batch.Select(row => (string?)row["ordId"]));
+        Assert.Equal(new[] { "111", "222" }, batch.Select(row => (string?)row["attachAlgoOrds"]![0]!["attachAlgoId"]));
+    }
+
+    [Fact]
+    public async Task MutableAmendLegs_KeepBothTargets()
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["POST /api/v5/trade/amend-order"] = """{"code":"0","data":[{"ordId":"11","sCode":"0"}]}"""
+        });
+        static IEnumerable<OkxTradeOrderAmendRequestAttachedAlgo> Legs()
+        {
+            var leg = new OkxTradeOrderAmendRequestAttachedAlgo { AttachedAlgoId = "111", NewTakeProfitTriggerPrice = "43000", NewSize = "1" };
+            yield return leg;
+            leg.AttachedAlgoId = "222";
+            leg.NewTakeProfitTriggerPrice = "44000";
+            yield return leg;
+        }
+
+        Assert.True((await Trade(server).AmendOrderAsync(Instrument, 11, attachedAlgoOrders: Legs())).Success);
+        var sent = SignedBody(server, "amend-order")["attachAlgoOrds"]!;
+        Assert.Equal(new[] { "111", "222" }, sent.Select(row => (string?)row["attachAlgoId"]));
+        Assert.Equal(new[] { "43000", "44000" }, sent.Select(row => (string?)row["newTpTriggerPx"]));
+    }
+
+    [Theory]
+    [InlineData("order", true)]
+    [InlineData("order", false)]
+    [InlineData("order-precheck", false)]
+    [InlineData("batch-orders", false)]
+    public async Task MutableSplitTakeProfit_UsesEachYieldedPrice(string endpoint, bool model)
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["POST /api/v5/trade/" + endpoint] = """{"code":"0","data":[{"ordId":"1","sCode":"0","imr":"10"}]}"""
+        });
+        static IEnumerable<OkxTradeOrderPlaceRequestAttachedAlgo> Legs()
+        {
+            var leg = new OkxTradeOrderPlaceRequestAttachedAlgo { TakeProfitTriggerPrice = 43000, TakeProfitOrderPrice = -1, Size = 1 };
+            yield return leg;
+            leg.TakeProfitTriggerPrice = 44000;
+            yield return leg;
+        }
+
+        var trade = Trade(server);
+        var order = Order(Legs()) with { Size = 2 };
+        var success = endpoint switch
+        {
+            "batch-orders" => (await trade.PlaceOrdersAsync([order])).Success,
+            "order-precheck" => (await trade.OrderPrecheckAsync(Instrument, order.TradeMode, order.OrderSide,
+                order.OrderType, 2, 42000, attachedAlgoOrders: order.AttachedAlgoOrders)).Success,
+            _ when model => (await trade.PlaceOrderAsync(order)).Success,
+            _ => (await trade.PlaceOrderAsync(Instrument, order.TradeMode, order.OrderSide, order.PositionSide,
+                order.OrderType, 2, 42000, attachedAlgoOrders: order.AttachedAlgoOrders)).Success
+        };
+        Assert.True(success);
+        var body = SignedBody(server, endpoint);
+        var sent = (endpoint == "batch-orders" ? body[0]! : body)["attachAlgoOrds"]!;
+        Assert.Equal(new[] { "43000", "44000" }, sent.Select(row => (string?)row["tpTriggerPx"]));
+    }
+
+    [Fact]
     public async Task SplitProtection_PreservesAllLegsInOrder()
     {
         using var server = new LocalOkxRestServer(new()
@@ -114,6 +227,24 @@ public class OkxTradeAttachedAlgoRestTests
         Assert.Equal("44000", (string?)sent[1]!["tpTriggerPx"]);
         Assert.Equal("2", (string?)sent[1]!["sz"]);
         Assert.Equal("41000", (string?)sent[2]!["slTriggerPx"]);
+    }
+
+    [Fact]
+    public async Task PreCancelledBatches_LeaveProtectionAvailable()
+    {
+        using var server = new LocalOkxRestServer(new());
+        var trade = Trade(server);
+        var ct = new CancellationToken(true);
+        var place = Drain(new OkxTradeOrderPlaceRequestAttachedAlgo { StopLossTriggerPrice = 41000 });
+        var amend = Drain(new OkxTradeOrderAmendRequestAttachedAlgo { AttachedAlgoId = "111" });
+        Assert.False((await trade.PlaceOrdersAsync([Order(place)], ct)).Success);
+#pragma warning disable CS0618 // Required for REST.
+        var update = new OkxTradeOrderAmendRequest { InstrumentId = Instrument, OrderId = 1, AttachedAlgoOrders = amend };
+#pragma warning restore CS0618
+        Assert.False((await trade.AmendOrdersAsync([update], ct)).Success);
+        Assert.Single(place);
+        Assert.Single(amend);
+        Assert.Empty(server.Requests);
     }
 
     [Fact]

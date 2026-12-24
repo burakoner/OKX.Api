@@ -281,11 +281,13 @@ public class OkxTradeSocketClient(OkxWebSocketApiClient root)
         if (requests is null)
             throw new ArgumentNullException(nameof(requests));
 
-        var requestList = requests.ToList();
-        if (requestList.Count is < 1 or > 20)
-            throw new ArgumentException("Place multiple orders requires between 1 and 20 orders.", nameof(requests));
-
-        return requestList.Select(CreateSocketPlaceOrderRequest).ToList();
+        var attachments = new OkxTradeAttachments<OkxTradeOrderPlaceRequestAttachedAlgo>(leg => leg with { });
+        return OkxTradeBatch.Capture(requests, request =>
+        {
+            var order = CreateSocketPlaceOrderRequest(request);
+            order.AttachedAlgoOrders = attachments.Capture(order.AttachedAlgoOrders);
+            return order;
+        }, nameof(requests));
     }
 
     private static OkxTradeOrderAmendRequest CreateSocketAmendOrderRequest(OkxTradeOrderAmendRequest request)
@@ -311,11 +313,13 @@ public class OkxTradeSocketClient(OkxWebSocketApiClient root)
         if (requests is null)
             throw new ArgumentNullException(nameof(requests));
 
-        var requestList = requests.ToList();
-        if (requestList.Count is < 1 or > 20)
-            throw new ArgumentException("Amend multiple orders requires between 1 and 20 orders.", nameof(requests));
-
-        return requestList.Select(CreateSocketAmendOrderRequest).ToList();
+        var attachments = new OkxTradeAttachments<OkxTradeOrderAmendRequestAttachedAlgo>(leg => leg with { });
+        return OkxTradeBatch.Capture(requests, request =>
+        {
+            var order = CreateSocketAmendOrderRequest(request);
+            order.AttachedAlgoOrders = attachments.Capture(order.AttachedAlgoOrders);
+            return order;
+        }, nameof(requests));
     }
 
     private static OkxTradeOrderCancelRequest CreateSocketCancelOrderRequest(OkxTradeOrderCancelRequest request)
