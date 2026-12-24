@@ -5,6 +5,64 @@
 /// </summary>
 public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 {
+    // Unlike placement/amendment/stops, these mutations do not document a per-item status.
+    private async Task<RestCallResult<T>> SendGridCommandAsync<T>(string action, ParameterCollection parameters,
+        long algoOrderId, CancellationToken ct, Func<JObject, bool>? validate = null) where T : class
+    {
+        var result = await SendAcknowledgementRequestAsync(GetUri("api/v5/tradingBot/grid/" + action), parameters, ct)
+            .ConfigureAwait(false);
+        var raw = result.Raw ?? "";
+        if (!result.Success) return new(result.Request, result.Response, raw, result.Error);
+
+        var envelope = result.Data as JObject;
+        var hasCode = OkxResponseCode.TryRead(envelope?["code"], out var code);
+        var error = hasCode && code != 0 ? CreateServerError(code, (envelope?["msg"] as JValue)?.Value as string, null) : null;
+        // OKX returns usable funding limits inside these two HTTP 200 errors.
+        var fundingError = action == "amend-algo-basic-param" && code is 55124 or 55186;
+        if (hasCode && code is not (0 or 1 or 2) && !fundingError)
+            return new(result.Request, result.Response, raw, error!);
+
+        RestCallResult<T> Unconfirmed()
+        {
+            const string warning = "Unconfirmed OKX Grid outcome. Reconcile the strategy before retrying.";
+            return new(result.Request, result.Response, raw,
+                error is null ? new ServerError(warning) : new ServerError(code, $"{error.Message} {warning}"));
+        }
+
+        if (!hasCode || envelope?["data"] is not JArray { Count: 1 } rows || rows[0] is not JObject row)
+            return Unconfirmed();
+        var status = 0;
+        if (row["sCode"] is { } statusToken && !OkxResponseCode.TryRead(statusToken, out status))
+            return Unconfirmed();
+        var matches = row["algoId"] is JValue { Value: string id } && id == algoOrderId.ToOkxString();
+        if (status != 0 && code is 0 or 1 && (matches || row["algoId"] is null or JValue { Value: null or "" }))
+            return new(result.Request, result.Response, raw, CreateServerError(status,
+                (row["sMsg"] as JValue)?.Value as string, (row["subCode"] as JValue)?.Value as string));
+        if (!matches || code is 1 or 2 || validate?.Invoke(row) == false) return Unconfirmed();
+
+        try
+        {
+            var item = row.ToObject<T>(JsonSerializer.Create(SerializerOptions.WithConverters));
+            return item is null ? Unconfirmed() : new(result.Request, result.Response, item, raw, error);
+        }
+        catch (Exception ex) when (ex is JsonException or OverflowException or InvalidCastException or FormatException)
+        {
+            return Unconfirmed();
+        }
+    }
+
+    private static bool ValidAmount(JToken? token, bool optional = false)
+    {
+        if (token is null or JValue { Value: "" }) return optional;
+        if (token is not JValue { Value: string text } ||
+            !decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount))
+            return false;
+        // Decimal.TryParse can silently round an amount or turn a very small withdrawal into zero.
+        static string Normalize(string value) =>
+            (value.Contains(".") ? value.TrimEnd('0').TrimEnd('.') : value).TrimStart('0');
+        return Normalize(text) == Normalize(amount.ToString(CultureInfo.InvariantCulture));
+    }
+
     /// <summary>
     /// Place grid algo order
     /// </summary>
@@ -21,7 +79,7 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         request.GridRunType,
         request.TakeProfitTriggerPrice,
         request.StopLossTriggerPrice,
-        request.AlgoClientOrderId,
+        string.IsNullOrEmpty(request.AlgoClientOrderId) ? null : request.AlgoClientOrderId,
         request.ProfitSharingRatio,
         request.TriggerParameters,
         request.QuoteSize,
@@ -91,11 +149,38 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         // Cancellation Token
         CancellationToken ct = default)
     {
+        ValidateProduct(instrumentId, algoOrderType);
+        ValidateRange(minimumPrice, maximumPrice, gridNumber);
+        if (gridRunType.HasValue && !Enum.IsDefined(typeof(OkxGridRunType), gridRunType.Value))
+            throw new ArgumentOutOfRangeException(nameof(gridRunType));
+        if (profitSharingRatio is not (null or 0 or 0.1m or 0.2m or 0.3m))
+            throw new ArgumentOutOfRangeException(nameof(profitSharingRatio));
+        if (algoClientOrderId != null && !Regex.IsMatch(algoClientOrderId, @"\A[A-Za-z0-9]{1,32}\z"))
+            throw new ArgumentException("Use 1–32 alphanumeric characters.", nameof(algoClientOrderId));
+        if (algoOrderType == OkxGridAlgoOrderType.SpotGrid)
+        {
+            if (quoteSize is not > 0 && baseSize is not > 0 || quoteSize is < 0 || baseSize is < 0)
+                throw new ArgumentException("Supply a spot investment in quote and/or base currency.");
+            if (size.HasValue || contractGridDirection.HasValue || leverage.HasValue || basePosition.HasValue ||
+                takeProfitRatio.HasValue || stopLossRatio.HasValue)
+                throw new ArgumentException("Contract grid parameters cannot be sent with a spot grid.");
+        }
+        else
+        {
+            if (size is not > 0 || leverage is not > 0 || !contractGridDirection.HasValue ||
+                !Enum.IsDefined(typeof(OkxGridContractDirection), contractGridDirection.Value))
+                throw new ArgumentException("Contract grids require a size, leverage and direction.");
+            if (contractGridDirection == OkxGridContractDirection.Neutral && basePosition.HasValue)
+                throw new ArgumentException("Omit basePos for neutral contract grids.", nameof(basePosition));
+            if (quoteSize.HasValue || baseSize.HasValue || tradeQuoteCurrency != null)
+                throw new ArgumentException("Spot grid parameters cannot be sent with a contract grid.");
+        }
+
         var parameters = new ParameterCollection {
             { "instId", instrumentId },
             { "maxPx", maximumPrice.ToOkxString() },
             { "minPx", minimumPrice.ToOkxString() },
-            { "gridNum", gridNumber.ToOkxString() },
+            { "gridNum", gridNumber.ToString("0", CultureInfo.InvariantCulture) },
         };
         parameters.AddEnum("algoOrdType", algoOrderType);
         parameters.AddOptionalEnum("runType", gridRunType);
@@ -103,7 +188,8 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("slTriggerPx", stopLossTriggerPrice?.ToOkxString());
         parameters.AddOptional("algoClOrdId", algoClientOrderId);
         parameters.AddOptional("profitSharingRatio", profitSharingRatio?.ToOkxString());
-        if (triggerParameters != null) parameters.Add("triggerParams", BodyArray(triggerParameters, item => item with { }));
+        if (triggerParameters != null)
+            parameters.Add("triggerParams", BodyArray(triggerParameters, item => CopyTrigger(item, algoOrderType)));
 
         // Spot Grid Order
         parameters.AddOptional("quoteSz", quoteSize?.ToOkxString());
@@ -123,7 +209,8 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         // Broker ID
         parameters.AddOptional("tag", OkxConstants.BrokerId);
 
-        return ProcessOneRequestAsync<OkxGridPlaceOrderResponse>(GetUri("api/v5/tradingBot/grid/order-algo"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxGridPlaceOrderResponse>("api/v5/tradingBot/grid/order-algo", parameters,
+            new(null, algoClientOrderId), ct);
     }
 
     /// <summary>
@@ -134,15 +221,7 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <param name="ct">Cancellation Token</param>
     /// <returns></returns>
     public Task<RestCallResult<OkxGridOrderAmendResponse>> AmendOrderAsync(OkxGridOrderAmendRequest request, CancellationToken ct = default)
-        => AmendOrderAsync(
-        request.AlgoOrderId,
-        request.InstrumentId,
-        request.StopLossTriggerPrice,
-        request.TakeProfitTriggerPrice,
-        request.TakeProfitRatio,
-        request.StopLossRatio,
-        request.TriggerParameters,
-        ct);
+        => AmendOrderAsync(request, request.TriggerParameters, ct);
 
     /// <summary>
     /// Amend grid algo order.
@@ -166,18 +245,53 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         decimal? stopLossRatio = null,
         IEnumerable<OkxGridOrderAmendRequestTriggerParameters>? triggerParameters = null,
         CancellationToken ct = default)
-    {
-        var parameters = new ParameterCollection {
-            { "algoId", algoOrderId.ToOkxString() },
-            { "instId", instrumentId },
-        };
-        parameters.AddOptional("slTriggerPx", stopLossTriggerPrice?.ToOkxString());
-        parameters.AddOptional("tpTriggerPx", takeProfitTriggerPrice?.ToOkxString());
-        parameters.AddOptional("tpRatio", takeProfitRatio?.ToOkxString());
-        parameters.AddOptional("slRatio", stopLossRatio?.ToOkxString());
-        if (triggerParameters != null) parameters.Add("triggerParams", BodyArray(triggerParameters, item => item with { }));
+        => AmendOrderAsync(new OkxGridOrderAmendRequest
+        {
+            AlgoOrderId = algoOrderId,
+            InstrumentId = instrumentId,
+            StopLossTriggerPrice = stopLossTriggerPrice,
+            TakeProfitTriggerPrice = takeProfitTriggerPrice,
+            TakeProfitRatio = takeProfitRatio,
+            StopLossRatio = stopLossRatio
+        }, triggerParameters, ct);
 
-        return ProcessOneRequestAsync<OkxGridOrderAmendResponse>(GetUri("api/v5/tradingBot/grid/amend-order-algo"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+    private Task<RestCallResult<OkxGridOrderAmendResponse>> AmendOrderAsync(OkxGridOrderAmendRequest request,
+        IEnumerable<OkxGridOrderAmendRequestTriggerParameters>? triggers, CancellationToken ct)
+    {
+        OkxOrderInput.RequireTarget(request.AlgoOrderId, null);
+        if (string.IsNullOrWhiteSpace(request.InstrumentId)) throw new ArgumentException("Supply an instrument ID.", nameof(request));
+        if (request.TopUpAmount is <= 0) throw new ArgumentOutOfRangeException(nameof(request.TopUpAmount));
+        if (request.TopUpAmount.HasValue && (request.TakeProfitRatio.HasValue || request.StopLossRatio.HasValue ||
+            request.ClearTakeProfitRatio || request.ClearStopLossRatio))
+            throw new ArgumentException("Cannot mix a spot top-up with contract grid ratios.", nameof(request));
+        var parameters = new ParameterCollection();
+
+        void AddProtection(string name, decimal? value, bool clear)
+        {
+            if (clear && value.HasValue) throw new ArgumentException("Cannot set and cancel the same field.", name);
+            if (clear) parameters.Add(name, "");
+            else parameters.AddOptional(name, value?.ToOkxString());
+        }
+
+        AddProtection("slTriggerPx", request.StopLossTriggerPrice, request.ClearStopLossTriggerPrice);
+        AddProtection("tpTriggerPx", request.TakeProfitTriggerPrice, request.ClearTakeProfitTriggerPrice);
+        AddProtection("tpRatio", request.TakeProfitRatio, request.ClearTakeProfitRatio);
+        AddProtection("slRatio", request.StopLossRatio, request.ClearStopLossRatio);
+        parameters.AddOptional("topUpAmt", request.TopUpAmount?.ToOkxString());
+        if (triggers != null)
+            parameters.Add("triggerParams", BodyArray(triggers, item =>
+            {
+                ValidateTrigger(item.TriggerAction, item.TriggerStrategy, item.TriggerPrice, item.SpotAlgoStopType,
+                    item.ContractAlgoStopType, null);
+                return item with { };
+            }, requiredField: parameters.Count == 0 ? "triggerParams" : null));
+        else if (parameters.Count == 0)
+            throw new ArgumentException("Supply a Grid amendment.", nameof(request));
+
+        parameters.Add("algoId", request.AlgoOrderId.ToOkxString());
+        parameters.Add("instId", request.InstrumentId);
+        return SendOrderCommandAsync<OkxGridOrderAmendResponse>("api/v5/tradingBot/grid/amend-order-algo", parameters,
+            new(request.AlgoOrderId, null), ct);
     }
 
     /// <summary>
@@ -187,7 +301,7 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <param name="minimumPrice">Minimum price range</param>
     /// <param name="maximumPrice">Maximum price range</param>
     /// <param name="gridNumber">Grid quantity</param>
-    /// <param name="topupAmount">Optional client-supplied top up investment amount. Only applicable to contract grid.</param>
+    /// <param name="topupAmount">Contract grid only. Omission or zero lets OKX automatically top up the required amount.</param>
     /// <param name="ct">Cancellation Token</param>
     /// <returns></returns>
     public Task<RestCallResult<OkxGridBasicParameterAmendResponse>> AmendBasicParametersAsync(
@@ -198,6 +312,9 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         decimal? topupAmount = null,
         CancellationToken ct = default)
     {
+        OkxOrderInput.RequireTarget(algoOrderId, null);
+        ValidateRange(minimumPrice, maximumPrice, gridNumber);
+        if (topupAmount is < 0) throw new ArgumentOutOfRangeException(nameof(topupAmount));
         var parameters = new ParameterCollection {
             { "algoId", algoOrderId.ToOkxString() },
             { "minPx", minimumPrice.ToOkxString() },
@@ -206,11 +323,12 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         };
         parameters.AddOptional("topupAmount", topupAmount?.ToOkxString());
 
-        return ProcessOneRequestAsync<OkxGridBasicParameterAmendResponse>(GetUri("api/v5/tradingBot/grid/amend-algo-basic-param"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendGridCommandAsync<OkxGridBasicParameterAmendResponse>("amend-algo-basic-param", parameters, algoOrderId, ct,
+            row => ValidAmount(row["maxTopupAmount"], optional: true) && ValidAmount(row["requiredTopupAmount"], optional: true));
     }
 
     /// <summary>
-    /// Stop grid algo order. A maximum of 10 orders can be stopped per request.
+    /// Stop one grid. Supply only the stop type matching its product. For 1–10 stops use StopOrdersAsync.
     /// </summary>
     /// <param name="algoOrderId">Algo ID</param>
     /// <param name="instrumentId">Instrument ID, e.g. BTC-USDT-SWAP</param>
@@ -227,15 +345,107 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         OkxGridContractAlgoStopType? contractAlgoStopType = null,
         CancellationToken ct = default)
     {
-        var parameters = new ParameterCollection {
-            { "algoId", algoOrderId.ToOkxString() },
-            { "instId", instrumentId },
+        var order = new OkxGridOrderStopRequest
+        {
+            AlgoOrderId = algoOrderId, InstrumentId = instrumentId, AlgoOrderType = algoOrderType,
+            SpotAlgoStopType = spotAlgoStopType, ContractAlgoStopType = contractAlgoStopType
         };
-        parameters.AddEnum("algoOrdType", algoOrderType);
-        if (spotAlgoStopType.HasValue) parameters.AddOptionalEnum("stopType", spotAlgoStopType);
-        else if (contractAlgoStopType.HasValue) parameters.AddOptionalEnum("stopType", contractAlgoStopType);
+        var parameters = new ParameterCollection();
+        parameters.SetBody(new[] { StopItem(order) });
+        return SendOrderCommandAsync<OkxGridOrderStopResponse>("api/v5/tradingBot/grid/stop-order-algo", parameters,
+            new(algoOrderId, null), ct);
+    }
 
-        return ProcessOneRequestAsync<OkxGridOrderStopResponse>(GetUri("api/v5/tradingBot/grid/stop-order-algo"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+    /// <summary>Stop 1–10 distinct grids. Inspect Data and reconcile partial outcomes before retrying.</summary>
+    public Task<RestCallResult<List<OkxGridOrderStopResponse>>> StopOrdersAsync(
+        IEnumerable<OkxGridOrderStopRequest> orders, CancellationToken ct = default)
+    {
+        if (orders is null) throw new ArgumentNullException(nameof(orders));
+        if (ct.IsCancellationRequested)
+            return Task.FromResult(new RestCallResult<List<OkxGridOrderStopResponse>>(new CancellationRequestedError()));
+        var pending = new HashSet<long>();
+        var items = new List<object>();
+        foreach (var order in orders)
+        {
+            if (items.Count == 10 || order is null || !pending.Add(order.AlgoOrderId))
+                throw new ArgumentException("Supply 1–10 distinct Grid stops.", nameof(orders));
+            items.Add(StopItem(order));
+        }
+        if (items.Count == 0) throw new ArgumentException("Supply at least one Grid stop.", nameof(orders));
+        var parameters = new ParameterCollection();
+        parameters.SetBody(items.ToArray());
+        return SendBotStopsAsync<OkxGridOrderStopResponse>("api/v5/tradingBot/grid/stop-order-algo", parameters, pending, ct);
+    }
+
+    private static object StopItem(OkxGridOrderStopRequest order)
+    {
+        OkxOrderInput.RequireTarget(order.AlgoOrderId, null);
+        ValidateProduct(order.InstrumentId, order.AlgoOrderType);
+        ValidateStopType(order.SpotAlgoStopType, order.ContractAlgoStopType, order.AlgoOrderType);
+        if (order.SpotAlgoStopType is null && order.ContractAlgoStopType is null)
+            throw new ArgumentException("Select an explicit stop type.", nameof(order));
+
+        return new
+        {
+            algoId = order.AlgoOrderId.ToOkxString(),
+            instId = order.InstrumentId,
+            algoOrdType = MapConverter.GetString(order.AlgoOrderType),
+            stopType = order.SpotAlgoStopType.HasValue
+                ? MapConverter.GetString(order.SpotAlgoStopType) : MapConverter.GetString(order.ContractAlgoStopType)
+        };
+    }
+
+    private static void ValidateRange(decimal minimumPrice, decimal maximumPrice, decimal gridNumber)
+    {
+        if (minimumPrice <= 0 || maximumPrice <= minimumPrice)
+            throw new ArgumentException("Supply an increasing positive price range.");
+        if (gridNumber <= 0 || decimal.Truncate(gridNumber) != gridNumber)
+            throw new ArgumentOutOfRangeException(nameof(gridNumber), "Use a positive integer grid count.");
+    }
+
+    private static OkxGridTriggerParametersRequest CopyTrigger(OkxGridTriggerParametersRequest item, OkxGridAlgoOrderType product)
+    {
+        ValidateTrigger(item.TriggerAction, item.TriggerStrategy, item.TriggerPrice, item.SpotAlgoStopType,
+            item.ContractAlgoStopType, product);
+        if (item.TriggerStrategy != OkxGridTriggerStrategy.RSI &&
+            (item.TimeFrame.HasValue || item.Threshold != null || item.TriggerCondition.HasValue || item.TimePeriod != null))
+            throw new ArgumentException("RSI parameters require an RSI trigger.");
+        if (item.TimeFrame.HasValue && !Enum.IsDefined(typeof(OkxGridAlgoTimeFrame), item.TimeFrame.Value) ||
+            item.TriggerCondition.HasValue && !Enum.IsDefined(typeof(OkxGridAlgoTriggerCondition), item.TriggerCondition.Value) ||
+            item.TimePeriod is not (null or "14") ||
+            item.Threshold != null && (!int.TryParse(item.Threshold, NumberStyles.None, CultureInfo.InvariantCulture,
+                out var threshold) || threshold is < 1 or > 100))
+            throw new ArgumentException("Invalid Grid RSI trigger parameters.");
+        return item with { };
+    }
+
+    private static void ValidateTrigger(OkxGridAlgoTriggerAction action, OkxGridTriggerStrategy strategy, string? price,
+        OkxGridSpotAlgoStopType? spot, OkxGridContractAlgoStopType? contract, OkxGridAlgoOrderType? product)
+    {
+        if (!Enum.IsDefined(typeof(OkxGridAlgoTriggerAction), action) || !Enum.IsDefined(typeof(OkxGridTriggerStrategy), strategy))
+            throw new ArgumentException("Supply the trigger action and strategy.");
+        if (!string.IsNullOrEmpty(price) && strategy != OkxGridTriggerStrategy.Price)
+            throw new ArgumentException("A trigger price is only valid for a price trigger.");
+        if (action != OkxGridAlgoTriggerAction.Stop && (spot.HasValue || contract.HasValue))
+            throw new ArgumentException("A stop type is only valid for a stop trigger.");
+        ValidateStopType(spot, contract, product);
+    }
+
+    private static void ValidateProduct(string instrumentId, OkxGridAlgoOrderType product)
+    {
+        if (string.IsNullOrWhiteSpace(instrumentId)) throw new ArgumentException("Supply an instrument ID.", nameof(instrumentId));
+        if (product is not (OkxGridAlgoOrderType.SpotGrid or OkxGridAlgoOrderType.ContractGrid))
+            throw new ArgumentOutOfRangeException(nameof(product));
+    }
+
+    private static void ValidateStopType(OkxGridSpotAlgoStopType? spot, OkxGridContractAlgoStopType? contract,
+        OkxGridAlgoOrderType? product)
+    {
+        if (spot.HasValue && (contract.HasValue || product == OkxGridAlgoOrderType.ContractGrid ||
+                !Enum.IsDefined(typeof(OkxGridSpotAlgoStopType), spot.Value)) ||
+            contract.HasValue && (product == OkxGridAlgoOrderType.SpotGrid ||
+                !Enum.IsDefined(typeof(OkxGridContractAlgoStopType), contract.Value)))
+            throw new ArgumentException("Supply only a stop type matching the Grid product.");
     }
 
     /// <summary>
@@ -243,8 +453,8 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// </summary>
     /// <param name="algoOrderId">Algo ID</param>
     /// <param name="marketClose">Market close all the positions or not. true: Market close all position, false：Close part of position</param>
-    /// <param name="size">Close position amount, with unit of contract. If mktClose is false, the parameter is required.</param>
-    /// <param name="price">Close position price. If mktClose is false, the parameter is required.</param>
+    /// <param name="size">Number of contracts. Required for partial closes, omit for market close.</param>
+    /// <param name="price">Order price. Required for partial closes, omit for market close.</param>
     /// <param name="ct">Cancellation Token</param>
     /// <returns></returns>
     public Task<RestCallResult<OkxGridOrderCloseResponse>> ClosePositionAsync(
@@ -254,6 +464,9 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         decimal? price = null,
         CancellationToken ct = default)
     {
+        OkxOrderInput.RequireTarget(algoOrderId, null);
+        if (marketClose ? size.HasValue || price.HasValue : size is not > 0 || price is not > 0)
+            throw new ArgumentException("Supply positive size and price only for a partial close. Market close closes all positions.");
         var parameters = new ParameterCollection {
             { "algoId", algoOrderId.ToOkxString() },
             { "mktClose", marketClose },
@@ -261,7 +474,10 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("sz", size?.ToOkxString());
         parameters.AddOptional("px", price?.ToOkxString());
 
-        return ProcessOneRequestAsync<OkxGridOrderCloseResponse>(GetUri("api/v5/tradingBot/grid/close-position"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendGridCommandAsync<OkxGridOrderCloseResponse>("close-position", parameters, algoOrderId, ct,
+            row => row["ordId"] is JValue { Value: string id } && (marketClose ? id == "" :
+                long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var orderId) &&
+                orderId > 0 && id == orderId.ToOkxString()));
     }
 
     /// <summary>
@@ -276,12 +492,15 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         long orderId,
         CancellationToken ct = default)
     {
+        OkxOrderInput.RequireTarget(algoOrderId, null);
+        OkxOrderInput.RequireTarget(orderId, null);
         var parameters = new ParameterCollection {
             { "algoId", algoOrderId.ToOkxString() },
             { "ordId", orderId.ToOkxString() },
         };
 
-        return ProcessOneRequestAsync<OkxGridOrderCloseResponse>(GetUri("api/v5/tradingBot/grid/cancel-close-order"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendGridCommandAsync<OkxGridOrderCloseResponse>("cancel-close-order", parameters, algoOrderId, ct,
+            row => row["ordId"] is JValue { Value: string id } && id == orderId.ToOkxString());
     }
 
     /// <summary>
@@ -312,6 +531,19 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         string? algoClientOrderId = null,
         CancellationToken ct = default)
     {
+        ValidateProduct(instrumentId, algoOrderType);
+        OkxOrderInput.RequireTarget(sourceAlgoOrderId, algoClientOrderId);
+        if (algoOrderType == OkxGridAlgoOrderType.SpotGrid)
+        {
+            if (quoteSize is <= 0 || leverage.HasValue || autoReserve.HasValue || size.HasValue ||
+                actualMarginSize.HasValue || extraMarginSize.HasValue)
+                throw new ArgumentException("Only quote investment is supported for a spot grid copy.");
+        }
+        else if (quoteSize.HasValue || leverage is <= 0 || extraMarginSize is < 0 || actualMarginSize is <= 0 || size is <= 0 ||
+            autoReserve == true && (!size.HasValue || actualMarginSize.HasValue || extraMarginSize.HasValue) ||
+            autoReserve == false && (!actualMarginSize.HasValue || size.HasValue))
+            throw new ArgumentException("Use size for auto-reserve or actual margin and optional extra margin for manual reserve.");
+
         var parameters = new ParameterCollection {
             { "instId", instrumentId },
             { "sourceAlgoId", sourceAlgoOrderId.ToOkxString() },
@@ -326,7 +558,8 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("algoClOrdId", algoClientOrderId);
         parameters.AddOptional("tag", OkxConstants.BrokerId);
 
-        return ProcessOneRequestAsync<OkxGridPlaceOrderResponse>(GetUri("api/v5/tradingBot/grid/copy-order-algo"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendOrderCommandAsync<OkxGridPlaceOrderResponse>("api/v5/tradingBot/grid/copy-order-algo", parameters,
+            new(null, algoClientOrderId), ct);
     }
 
     /// <summary>
@@ -338,12 +571,24 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     public Task<RestCallResult<OkxGridOrderTriggerResponse>> TriggerOrderAsync(
         long algoOrderId,
         CancellationToken ct = default)
+        => TriggerAsync(algoOrderId, null, ct);
+
+    /// <summary>Instantly trigger a spot grid with an explicit top-up amount.</summary>
+    public Task<RestCallResult<OkxGridOrderTriggerResponse>> TriggerOrderWithTopUpAsync(
+        long algoOrderId, decimal topUpAmount, CancellationToken ct = default)
+        => TriggerAsync(algoOrderId, topUpAmount, ct);
+
+    private Task<RestCallResult<OkxGridOrderTriggerResponse>> TriggerAsync(
+        long algoOrderId, decimal? topUpAmount, CancellationToken ct)
     {
+        OkxOrderInput.RequireTarget(algoOrderId, null);
+        if (topUpAmount is <= 0) throw new ArgumentOutOfRangeException(nameof(topUpAmount));
         var parameters = new ParameterCollection {
             { "algoId", algoOrderId.ToOkxString() },
         };
+        parameters.AddOptional("topUpAmt", topUpAmount?.ToOkxString());
 
-        return ProcessOneRequestAsync<OkxGridOrderTriggerResponse>(GetUri("api/v5/tradingBot/grid/order-instant-trigger"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendGridCommandAsync<OkxGridOrderTriggerResponse>("order-instant-trigger", parameters, algoOrderId, ct);
     }
 
     /// <summary>
@@ -499,11 +744,13 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         long algoOrderId,
         CancellationToken ct = default)
     {
+        OkxOrderInput.RequireTarget(algoOrderId, null);
         var parameters = new ParameterCollection {
             { "algoId", algoOrderId.ToOkxString() }
         };
 
-        return ProcessOneRequestAsync<OkxGridWithdrawIncome>(GetUri("api/v5/tradingBot/grid/withdraw-income"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendGridCommandAsync<OkxGridWithdrawIncome>("withdraw-income", parameters, algoOrderId, ct,
+            row => ValidAmount(row["profit"]));
     }
 
     /// <summary>
@@ -545,6 +792,11 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         decimal? percent = null,
         CancellationToken ct = default)
     {
+        OkxOrderInput.RequireTarget(algoOrderId, null);
+        if (type is not (OkxAccountMarginAddReduce.Add or OkxAccountMarginAddReduce.Reduce))
+            throw new ArgumentOutOfRangeException(nameof(type));
+        if (quantity.HasValue == percent.HasValue || quantity is <= 0 || percent is <= 0)
+            throw new ArgumentException("Specify either a positive amount or a positive percentage.");
         var parameters = new ParameterCollection {
             { "algoId", algoOrderId.ToOkxString() },
         };
@@ -552,11 +804,12 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("amt", quantity?.ToOkxString());
         parameters.AddOptional("percent", percent?.ToOkxString());
 
-        return ProcessOneRequestAsync<OkxGridMarginOrderResponse>(GetUri("api/v5/tradingBot/grid/margin-balance"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendGridCommandAsync<OkxGridMarginOrderResponse>("margin-balance", parameters, algoOrderId, ct);
     }
 
     /// <summary>
-    /// It is used to add investment and only applicable to contract gird.
+    /// Add investment. OKX describes the operation as contract-only but labels the optional
+    /// reinvestment flag spot-only. Check strategy eligibility before sending.
     /// </summary>
     /// <param name="algoOrderId">Algo ID</param>
     /// <param name="amount">The amount is going to be added</param>
@@ -565,15 +818,17 @@ public class OkxGridRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <returns></returns>
     public async Task<RestCallResult<long?>> AddInvestmentAsync(long algoOrderId, decimal amount, bool? allowReinvestProfit = null, CancellationToken ct = default)
     {
+        OkxOrderInput.RequireTarget(algoOrderId, null);
+        OkxOrderInput.RequirePositive(amount, nameof(amount));
         var parameters = new ParameterCollection {
             { "algoId", algoOrderId.ToOkxString() },
             { "amt", amount.ToOkxString() },
         };
-        parameters.AddOptional("allowReinvestProfit", allowReinvestProfit);
+        parameters.AddOptional("allowReinvestProfit", allowReinvestProfit?.ToString().ToLowerInvariant());
 
-        var result = await ProcessOneRequestAsync<OkxGridAlgoIdContainer>(GetUri("api/v5/tradingBot/grid/adjust-investment"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
-        if (!result) return new RestCallResult<long?>(result.Request, result.Response, result.Raw ?? "", result.Error);
-        return new RestCallResult<long?>(result.Request, result.Response, result.Data.Payload, result.Raw ?? "", result.Error);
+        var result = await SendGridCommandAsync<OkxGridAlgoIdContainer>("adjust-investment", parameters, algoOrderId, ct)
+            .ConfigureAwait(false);
+        return new(result.Request, result.Response, result.Data?.Payload, result.Raw ?? "", result.Error);
     }
 
     /// <summary>

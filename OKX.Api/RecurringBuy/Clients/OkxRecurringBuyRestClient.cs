@@ -151,48 +151,8 @@ public class OkxRecurringBuyRestClient(OkxRestApiClient root) : OkxBaseRestClien
         if (ids.Length is < 1 or > 10 || ids.Length != pending.Count || ids.Any(id => id <= 0))
             throw new ArgumentException("Supply 1–10 distinct positive recurring buy IDs.", nameof(algoOrderIds));
 
-        var result = await SendAcknowledgementRequestAsync(GetUri("api/v5/tradingBot/recurring/stop-order-algo"),
-            StopParameters(ids), ct).ConfigureAwait(false);
-        var raw = result.Raw ?? "";
-        if (!result.Success) return new(result.Request, result.Response, raw, result.Error);
-        var envelope = result.Data as JObject;
-        var hasCode = OkxResponseCode.TryRead(envelope?["code"], out var code);
-        var error = hasCode && code != 0 ? CreateServerError(code, (envelope?["msg"] as JValue)?.Value as string, null) : null;
-        if (hasCode && code is not (0 or 1 or 2)) return new(result.Request, result.Response, raw, error!);
-
-        var items = new List<OkxRecurringBuyOrderResponse>();
-        var rows = envelope?["data"] as JArray;
-        var complete = hasCode && rows?.Count == ids.Length;
-        var unidentifiedRejections = 0;
-        var accepted = 0;
-        ServerError? rejection = null;
-        if (rows != null)
-        {
-            foreach (var row in rows)
-            {
-                if (row is not JObject obj ||
-                    OkxOrderAcknowledgement.ReadItem<OkxRecurringBuyOrderResponse>(obj, "algoId", false, out var status) is not { } item)
-                {
-                    complete = false;
-                    continue;
-                }
-                items.Add(item);
-                if (item.OrderId == 0) unidentifiedRejections++;
-                else if (!pending.Remove(item.OrderId)) complete = false;
-                if (status == 0) accepted++;
-                else rejection ??= CreateServerError(status, item.ErrorMessage, item.SubCode);
-            }
-        }
-        // Aggregate 1 means complete failure; 2 requires both successes and failures.
-        var conflict = code == 1 && accepted != 0 || code == 2 && (accepted == 0 || rejection is null);
-        if (!complete || conflict || pending.Count != unidentifiedRejections)
-        {
-            const string warning = "Unconfirmed recurring buy stops. Reconcile strategies before retrying.";
-            error = error is null ? new ServerError(warning) : new ServerError(code, $"{error.Message} {warning}");
-        }
-        else if (code == 0 || code == 1 && ids.Length == 1)
-            error = rejection ?? error;
-        return new(result.Request, result.Response, items, raw, error);
+        return await SendBotStopsAsync<OkxRecurringBuyOrderResponse>("api/v5/tradingBot/recurring/stop-order-algo",
+            StopParameters(ids), pending, ct).ConfigureAwait(false);
     }
 
     /// <summary>

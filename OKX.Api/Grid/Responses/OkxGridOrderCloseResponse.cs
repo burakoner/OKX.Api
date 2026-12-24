@@ -17,10 +17,14 @@ public record OkxGridOrderCloseResponse : OkxRestApiErrorBase
     [JsonProperty("algoClOrdId")]
     public string AlgoClientOrderId { get; set; } = string.Empty;
 
+    /// <summary>Order tag.</summary>
+    [JsonProperty("tag")]
+    public string Tag { get; set; } = string.Empty;
+
     /// <summary>
     /// Close position order ID
     /// If mktClose is true, the parameter will return "".
     /// </summary>
-    [JsonProperty("ordId")]
+    [JsonProperty("ordId"), JsonConverter(typeof(LongAsStringNullableConverter))]
     public long? OrderId { get; set; }
 }

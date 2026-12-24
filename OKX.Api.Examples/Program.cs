@@ -356,7 +356,8 @@ internal static class Program
         _ = await api.Grid.AmendOrderAsync(new OkxGridOrderAmendRequest
         {
             AlgoOrderId = ExampleAlgoOrderId,
-            InstrumentId = ExampleInstrumentId
+            InstrumentId = ExampleInstrumentId,
+            TakeProfitTriggerPrice = 52000m
         });
 
         _ = await api.Grid.StopOrderAsync(ExampleAlgoOrderId, ExampleInstrumentId, OkxGridAlgoOrderType.SpotGrid, OkxGridSpotAlgoStopType.SellBaseCurrency);

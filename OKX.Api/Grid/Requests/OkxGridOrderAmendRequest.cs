@@ -32,14 +32,34 @@ public record OkxGridOrderAmendRequest
     /// <summary>
     /// Take profit ratio, 0.1 represents 10%
     /// </summary>
-    [JsonProperty("takeProfitRatio", NullValueHandling = NullValueHandling.Ignore)]
+    [JsonProperty("tpRatio", NullValueHandling = NullValueHandling.Ignore)]
     public decimal? TakeProfitRatio { get; set; }
 
     /// <summary>
     /// Stop loss ratio, 0.1 represents 10%
     /// </summary>
-    [JsonProperty("stopLossRatio", NullValueHandling = NullValueHandling.Ignore)]
+    [JsonProperty("slRatio", NullValueHandling = NullValueHandling.Ignore)]
     public decimal? StopLossRatio { get; set; }
+
+    /// <summary>Spot grid top-up amount.</summary>
+    [JsonProperty("topUpAmt", NullValueHandling = NullValueHandling.Ignore)]
+    public decimal? TopUpAmount { get; set; }
+
+    /// <summary>Send an empty string to cancel TakeProfitTriggerPrice. Omission leaves the setting unchanged.</summary>
+    [JsonIgnore]
+    public bool ClearTakeProfitTriggerPrice { get; set; }
+
+    /// <summary>Send an empty string to cancel StopLossTriggerPrice. Omission leaves the setting unchanged.</summary>
+    [JsonIgnore]
+    public bool ClearStopLossTriggerPrice { get; set; }
+
+    /// <summary>Send an empty string to cancel TakeProfitRatio. Omission leaves the setting unchanged.</summary>
+    [JsonIgnore]
+    public bool ClearTakeProfitRatio { get; set; }
+
+    /// <summary>Send an empty string to cancel StopLossRatio. Omission leaves the setting unchanged.</summary>
+    [JsonIgnore]
+    public bool ClearStopLossRatio { get; set; }
     
     /// <summary>
     /// Trigger parameters
@@ -71,6 +91,9 @@ public record OkxGridOrderAmendRequestTriggerParameters
     [JsonProperty("triggerPx", NullValueHandling = NullValueHandling.Ignore)]
     public string TriggerPrice { get; set; } = string.Empty;
 
+    /// <summary>Only price triggers carry a trigger price.</summary>
+    public bool ShouldSerializeTriggerPrice() => !string.IsNullOrEmpty(TriggerPrice);
+
     /// <summary>
     /// Spot algo stop type
     /// </summary>
@@ -96,5 +119,8 @@ public record OkxGridOrderAmendRequestTriggerParameters
             return string.Empty;
         }
     }
+
+    /// <summary>Omit an unspecified stop mode.</summary>
+    public bool ShouldSerializeAlgoStopType() => SpotAlgoStopType.HasValue || ContractAlgoStopType.HasValue;
 
 }

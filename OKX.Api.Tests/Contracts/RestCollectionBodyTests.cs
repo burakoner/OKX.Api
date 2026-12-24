@@ -177,6 +177,30 @@ public class RestCollectionBodyTests
     }
 
     [Fact]
+    public async Task Grid_StopSignsTheEntireTenItemArray()
+    {
+        const string path = "tradingBot/grid/stop-order-algo";
+        var orders = Enumerable.Range(1, 10).Select(i => new OkxGridOrderStopRequest
+        {
+            AlgoOrderId = i, InstrumentId = "BTC-USDT", AlgoOrderType = OkxGridAlgoOrderType.SpotGrid,
+            SpotAlgoStopType = OkxGridSpotAlgoStopType.KeepBaseCurrency
+        }).ToArray();
+        var rows = new JArray(orders.Select(order => new JObject
+        {
+            ["algoId"] = order.AlgoOrderId.ToString(), ["sCode"] = "0"
+        }));
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["POST /api/v5/" + path] = new JObject { ["code"] = "0", ["data"] = rows }.ToString()
+        });
+        var result = await Client(server).Grid.StopOrdersAsync(Once(orders));
+        Assert.True(result.Success, result.Error?.Message);
+        Assert.Equal(10, result.Data.Count);
+        var sent = Assert.IsType<JArray>(SignedBody(server, path));
+        Assert.Equal(orders.Select(o => o.AlgoOrderId.ToString()), sent.Select(o => (string?)o["algoId"]));
+    }
+
+    [Fact]
     public async Task SignalBot_StopUsesRootArrayOfStringIds()
     {
         const string path = "tradingBot/signal/stop-order-algo";
@@ -459,7 +483,7 @@ public class RestCollectionBodyTests
         foreach (var omit in new[] { true, false })
         {
             using var server = new LocalOkxRestServer(new());
-            await Client(server).Grid.AmendOrderAsync(11, "BTC-USDT", triggerParameters: omit ? null : []);
+            await Client(server).Grid.AmendOrderAsync(11, "BTC-USDT", stopLossTriggerPrice: 70, triggerParameters: omit ? null : []);
             var triggers = SignedBody(server, "tradingBot/grid/amend-order-algo")["triggerParams"];
             if (omit) Assert.Null(triggers);
             else Assert.Empty(Assert.IsType<JArray>(triggers));

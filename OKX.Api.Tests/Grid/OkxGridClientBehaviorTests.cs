@@ -12,12 +12,13 @@ public class OkxGridClientBehaviorTests
         using var server = CreateServer("/api/v5/tradingBot/grid/close-position", GridCloseResponse);
         var client = CreateClient(server);
 
-        var result = await client.Grid.ClosePositionAsync(123, true, size: 2, price: 45000m);
+        var result = await client.Grid.ClosePositionAsync(123, false, size: 2, price: 45000m);
 
         Assert.True(result.Success);
         var body = ParseBody(server);
         Assert.Equal("123", body["algoId"]?.Value<string>());
-        Assert.True(body["mktClose"]!.Value<bool>());
+        Assert.False(body["mktClose"]!.Value<bool>());
+        Assert.Equal(456, result.Data.OrderId);
         Assert.Null(body["instId"]);
         Assert.Equal("2", body["sz"]?.Value<string>());
         Assert.Equal("45000", body["px"]?.Value<string>());
@@ -52,6 +53,7 @@ public class OkxGridClientBehaviorTests
         Assert.Equal("start", trigger["triggerAction"]?.Value<string>());
         Assert.Equal("price", trigger["triggerStrategy"]?.Value<string>());
         Assert.Equal("45000", trigger["triggerPx"]?.Value<string>());
+        Assert.Null(trigger["stopType"]);
     }
 
     [Fact]

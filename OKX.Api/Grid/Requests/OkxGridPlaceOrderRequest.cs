@@ -118,13 +118,13 @@ public record OkxGridPlaceOrderRequest
     /// <summary>
     /// Take profit ratio, 0.1 represents 10%
     /// </summary>
-    [JsonProperty("takeProfitRatio", NullValueHandling = NullValueHandling.Ignore)]
+    [JsonProperty("tpRatio", NullValueHandling = NullValueHandling.Ignore)]
     public decimal? TakeProfitRatio { get; set; }
 
     /// <summary>
     /// Stop loss ratio, 0.1 represents 10%
     /// </summary>
-    [JsonProperty("stopLossRatio", NullValueHandling = NullValueHandling.Ignore)]
+    [JsonProperty("slRatio", NullValueHandling = NullValueHandling.Ignore)]
     public decimal? StopLossRatio { get; set; }
 
     /// <summary>

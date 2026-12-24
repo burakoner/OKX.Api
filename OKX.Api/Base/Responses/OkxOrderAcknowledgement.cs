@@ -22,7 +22,9 @@ internal static class OkxOrderAcknowledgement
         if (envelope?["data"] is not JArray { Count: 1 } rows || rows[0] is not JObject row)
             return (null, Unconfirmed(incomplete));
 
-        var stringId = typeof(T) == typeof(OkxAlgoOrderResponse) || typeof(T) == typeof(OkxAlgoAmendOrderResponse);
+        var stringId = typeof(T) == typeof(OkxAlgoOrderResponse) || typeof(T) == typeof(OkxAlgoAmendOrderResponse)
+            || typeof(T) == typeof(OkxGridPlaceOrderResponse) || typeof(T) == typeof(OkxGridOrderAmendResponse)
+            || typeof(T) == typeof(OkxGridOrderStopResponse);
         var algo = stringId || typeof(T) == typeof(OkxDcaOrderResponse) || typeof(T) == typeof(OkxRecurringBuyOrderResponse);
         var item = ReadItem<T>(row, algo ? "algoId" : "ordId", stringId, out var status);
         if (item is null || !hasCode) return (item, Unconfirmed(incomplete));

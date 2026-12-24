@@ -128,6 +128,54 @@ public abstract class OkxBaseRestClient : RestApiClient
         return new(result.Request, result.Response, item!, result.Raw ?? "", error);
     }
 
+    internal async Task<RestCallResult<List<T>>> SendBotStopsAsync<T>(string endpoint, ParameterCollection parameters,
+        HashSet<long> pending, CancellationToken ct) where T : OkxRestApiErrorBase
+    {
+        var expected = pending.Count;
+        var result = await SendAcknowledgementRequestAsync(GetUri(endpoint), parameters, ct).ConfigureAwait(false);
+        var raw = result.Raw ?? "";
+        if (!result.Success) return new(result.Request, result.Response, raw, result.Error);
+        var envelope = result.Data as JObject;
+        var hasCode = OkxResponseCode.TryRead(envelope?["code"], out var code);
+        var error = hasCode && code != 0 ? CreateServerError(code, (envelope?["msg"] as JValue)?.Value as string, null) : null;
+        if (hasCode && code is not (0 or 1 or 2)) return new(result.Request, result.Response, raw, error!);
+
+        var items = new List<T>();
+        var rows = envelope?["data"] as JArray;
+        var complete = hasCode && rows?.Count == expected;
+        var unidentifiedRejections = 0;
+        var accepted = 0;
+        ServerError? rejection = null;
+        if (rows != null)
+        {
+            foreach (var row in rows)
+            {
+                if (row is not JObject obj ||
+                    OkxOrderAcknowledgement.ReadItem<T>(obj, "algoId", false, out var status) is not { } item)
+                {
+                    complete = false;
+                    continue;
+                }
+                items.Add(item);
+                if (!long.TryParse((string?)obj["algoId"], NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+                    unidentifiedRejections++;
+                else if (!pending.Remove(id)) complete = false;
+                if (status == 0) accepted++;
+                else rejection ??= CreateServerError(status, item.ErrorMessage, item.SubCode);
+            }
+        }
+        // Aggregate 1 means complete failure; 2 requires both successes and failures.
+        var conflict = code == 1 && accepted != 0 || code == 2 && (accepted == 0 || rejection is null);
+        if (!complete || conflict || pending.Count != unidentifiedRejections)
+        {
+            const string warning = "Unconfirmed bot stops. Reconcile strategies before retrying.";
+            error = error is null ? new ServerError(warning) : new ServerError(code, $"{error.Message} {warning}");
+        }
+        else if (code == 0 || code == 1 && expected == 1)
+            error = rejection ?? error;
+        return new(result.Request, result.Response, items, raw, error);
+    }
+
     /// <inheritdoc />
     protected override Task<ServerError?> TryParseErrorAsync(JToken message)
         => Task.FromResult(_readingAcknowledgement.Value ? null : ParseEnvelopeError(message));

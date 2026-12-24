@@ -79,4 +79,7 @@ public record OkxGridTriggerParametersRequest
         }
     }
 
+    /// <summary>Omit an unspecified stop mode.</summary>
+    public bool ShouldSerializeAlgoStopType() => SpotAlgoStopType.HasValue || ContractAlgoStopType.HasValue;
+
 }
