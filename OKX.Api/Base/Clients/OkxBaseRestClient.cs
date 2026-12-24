@@ -5,12 +5,12 @@
 /// </summary>
 public abstract class OkxBaseRestClient : RestApiClient
 {
-    internal ILogger Logger { get => _logger; }
     internal OkxRestApiClient _ { get; }
     internal OkxRestApiOptions Options { get { return _.Options; } }
     internal TimeSyncState TimeSyncState { get; } = new("OKX RestApi");
 
-    internal OkxBaseRestClient(OkxRestApiClient root) : base(root.Logger, root.Options)
+    // ApiSharp formats headers, bodies and raw errors before calling ILogger. Never forward that state.
+    internal OkxBaseRestClient(OkxRestApiClient root) : base(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, root.Options)
     {
         _ = root;
         ManualParseError = true;
@@ -23,6 +23,36 @@ public abstract class OkxBaseRestClient : RestApiClient
     }
 
     #region Override Methods
+    /// <inheritdoc />
+    protected override async Task<RestCallResult<T>> SendRequestAsync<T>(
+        Uri uri, HttpMethod method, CancellationToken cancellationToken, bool signed = false,
+        Dictionary<string, object>? queryParameters = null, Dictionary<string, object>? bodyParameters = null,
+        Dictionary<string, string>? headerParameters = null, ArraySerialization? serialization = null,
+        JsonSerializer? deserializer = null, bool ignoreRatelimit = false, int requestWeight = 1)
+    {
+        var result = await base.SendRequestAsync<T>(uri, method, cancellationToken, signed, queryParameters,
+            bodyParameters, headerParameters, serialization, deserializer, ignoreRatelimit, requestWeight).ConfigureAwait(false);
+
+        // Travel Rule deposits stay silent. Public endpoints can also be signed, so use the same
+        // allowlist everywhere else. A transport response does not confirm an order or a transfer.
+        if (uri.AbsolutePath.IndexOf("/api/v5/asset/travel-rule/", StringComparison.Ordinal) >= 0)
+            return result;
+
+        try
+        {
+            var level = result.Success ? LogLevel.Debug : LogLevel.Warning;
+            if (_.Logger.IsEnabled(level))
+                _.Logger.Log(level, "REST {Client} {Method}: HTTP {StatusCode}, elapsed {ElapsedMs} ms, error code {ErrorCode}",
+                    GetType().Name, method.Method, (int?)result.Response?.StatusCode,
+                    result.Response?.ResponseTime?.TotalMilliseconds, result.Error?.Code);
+        }
+        catch (Exception)
+        {
+            // A failing log provider must not hide the outcome of an already submitted request.
+        }
+        return result;
+    }
+
     /// <inheritdoc />
     protected override AuthenticationProvider CreateAuthenticationProvider(ApiCredentials credentials) => new OkxAuthenticationProvider((OkxApiCredentials)credentials);
     /// <inheritdoc />
@@ -99,7 +129,7 @@ public abstract class OkxBaseRestClient : RestApiClient
     /// <inheritdoc />
     protected override Task<RestCallResult<DateTime>> GetServerTimestampAsync() => _.Public.GetServerTimeAsync();
     /// <inheritdoc />
-    protected override TimeSyncInfo GetTimeSyncInfo() => new(Logger, Options.AutoTimestamp, Options.AutoTimestampInterval, TimeSyncState);
+    protected override TimeSyncInfo GetTimeSyncInfo() => new(_logger, Options.AutoTimestamp, Options.AutoTimestampInterval, TimeSyncState);
     /// <inheritdoc />
     protected override TimeSpan GetTimeOffset() => TimeSyncState.TimeOffset;
     #endregion
@@ -128,12 +158,6 @@ public abstract class OkxBaseRestClient : RestApiClient
         {
             // Main Action
             return SendRequestAsync<T>(uri, method, cancellationToken, signed, queryParameters, bodyParameters, headerParameters, arraySerialization, deserializer, ignoreRatelimit, requestWeight);
-        }
-        catch (Exception ex)
-        {
-            // Log Error
-            Logger.LogError(ex, "Error sending raw request");
-            throw;
         }
         finally
         {
@@ -175,12 +199,6 @@ public abstract class OkxBaseRestClient : RestApiClient
             // Return Success
             return new RestCallResult<List<T>>(result.Request, result.Response, result.Data.Data!, result.Raw ?? "", result.Error);
         }
-        catch (Exception ex)
-        {
-            // Log Error
-            Logger.LogError(ex, "Error processing list request");
-            throw;
-        }
         finally
         {
             // Post-Actions
@@ -214,11 +232,6 @@ public abstract class OkxBaseRestClient : RestApiClient
                 Items = result.Data.Data ?? [],
             };
             return new RestCallResult<OkxPaginatedResult<T>>(result.Request, result.Response, page, result.Raw ?? "", result.Error);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Error processing paginated list request");
-            throw;
         }
         finally
         {
@@ -257,12 +270,6 @@ public abstract class OkxBaseRestClient : RestApiClient
             // Return Success
             return new RestCallResult<T>(result.Request, result.Response, item!, result.Raw ?? "", result.Error);
         }
-        catch (Exception ex)
-        {
-            // Log Error
-            Logger.LogError(ex, "Error processing item request");
-            throw;
-        }
         finally
         {
             // Post-Actions
@@ -297,12 +304,6 @@ public abstract class OkxBaseRestClient : RestApiClient
             // Return Success
             return new RestCallResult<T>(result.Request, result.Response, result.Data.Data!, result.Raw ?? "", result.Error);
         }
-        catch (Exception ex)
-        {
-            // Log Error
-            Logger.LogError(ex, "Error processing array request");
-            throw;
-        }
         finally
         {
             // Post-Actions
@@ -335,12 +336,6 @@ public abstract class OkxBaseRestClient : RestApiClient
 
             // Return Success
             return new RestCallResult<T>(result.Request, result.Response, result.Data.Data!, result.Raw ?? "", result.Error);
-        }
-        catch (Exception ex)
-        {
-            // Log Error
-            Logger.LogError(ex, "Error processing model request");
-            throw;
         }
         finally
         {

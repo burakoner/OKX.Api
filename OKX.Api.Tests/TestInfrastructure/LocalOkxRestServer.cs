@@ -10,14 +10,16 @@ internal sealed class LocalOkxRestServer : IDisposable
     private static readonly object ListenerCreationLock = new();
     private readonly HttpListener _listener;
     private readonly Dictionary<string, string> _responses;
+    private readonly HttpStatusCode _statusCode;
     private readonly Task _serverTask;
 
     public string BaseAddress { get; }
     public List<CapturedRestRequest> Requests { get; } = [];
 
-    public LocalOkxRestServer(Dictionary<string, string> responses)
+    public LocalOkxRestServer(Dictionary<string, string> responses, HttpStatusCode statusCode = HttpStatusCode.OK)
     {
         _responses = responses;
+        _statusCode = statusCode;
 
         _listener = new HttpListener();
         // Port probing releases its socket before HttpListener registers the prefix. Keep other local
@@ -96,7 +98,7 @@ internal sealed class LocalOkxRestServer : IDisposable
         if (!_responses.TryGetValue(responseKey, out var payload))
             payload = "{\"code\":\"404\",\"msg\":\"Missing test route\",\"data\":[]}";
 
-        context.Response.StatusCode = 200;
+        context.Response.StatusCode = (int)_statusCode;
         context.Response.ContentType = "application/json";
 
         var buffer = Encoding.UTF8.GetBytes(payload);

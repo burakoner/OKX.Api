@@ -20,13 +20,126 @@ public class UpdatedRestContractTests
             RateLimitingBehavior = RateLimitingBehavior.Fail,
         });
 
-    private sealed class LogCapture : ILogger
+    private sealed class LogCapture(bool throwOnWrite = false) : ILogger
     {
         internal List<string> Entries { get; } = [];
         public bool IsEnabled(LogLevel logLevel) => true;
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            => Entries.Add(formatter(state, exception));
+        {
+            var fields = state is IEnumerable<KeyValuePair<string, object?>> values
+                ? string.Join(" ", values) : state?.ToString();
+            Entries.Add($"{level}: {formatter(state, exception)} {fields} {exception}");
+            if (throwOnWrite) throw new InvalidOperationException("Log provider unavailable");
+        }
+    }
+
+    [Fact]
+    public async Task RestLogging_ProtectsSignedHeadersQueryBodyAndResponses()
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["GET /api/v5/trade/order"] = """{"code":"0","data":[{"clOrdId":"privateResponse"}]}""",
+            ["POST /api/v5/trade/cancel-order"] = """{"code":"50011","msg":"privateError","data":[]}"""
+        });
+        var logger = new LogCapture();
+        var client = new OkxRestApiClient(logger, new OkxRestApiOptions(new OkxApiCredentials("privateKey", "privateSecret", "privatePass"))
+        {
+            BaseAddress = server.BaseAddress, AutoTimestamp = false, RawResponse = true
+        });
+
+        var order = await client.Trade.GetOrderAsync("BTC-USDT", clientOrderId: "privateQuery");
+        var cancel = await client.Trade.CancelOrderAsync("BTC-USDT", clientOrderId: "privateBody");
+
+        Assert.Equal("privateResponse", order.Data.ClientOrderId);
+        Assert.Contains("privateResponse", order.Raw);
+        Assert.Equal("privateError", cancel.Error?.Message);
+        Assert.Equal(50011, cancel.Error?.Code);
+        Assert.Equal(2, server.Requests.Count);
+        Assert.Contains("privateQuery", server.Requests[0].Query);
+        Assert.Contains("privateBody", server.Requests[1].Body);
+        var logs = string.Join("\n", logger.Entries);
+        Assert.DoesNotContain("private", logs);
+        Assert.DoesNotContain("OK-ACCESS-", logs);
+        Assert.DoesNotContain(server.BaseAddress, logs);
+        foreach (var request in server.Requests)
+        {
+            Assert.Equal("privatePass", request.Headers["OK-ACCESS-PASSPHRASE"]);
+            Assert.DoesNotContain(request.Headers["OK-ACCESS-SIGN"], logs);
+        }
+        Assert.Contains(logger.Entries, entry => entry.Contains("GET") && entry.Contains("200"));
+        Assert.Contains(logger.Entries, entry => entry.Contains("POST") && entry.Contains("50011"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestLogging_ProtectsPublicCallsEvenWhenSigned(bool sign)
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["GET /api/v5/public/time"] = """{"code":"0","msg":"privateMessage","data":[{"ts":"1700000000000"}]}"""
+        });
+        var logger = new LogCapture();
+        var options = Client(server).Options;
+        options.SignPublicRequests = sign;
+        var result = await new OkxRestApiClient(logger, options).Public.GetServerTimeAsync();
+        Assert.True(result.Success);
+        Assert.Equal(sign, Assert.Single(server.Requests).Headers.ContainsKey("OK-ACCESS-SIGN"));
+        var logs = string.Join("\n", logger.Entries);
+        Assert.DoesNotContain("OK-ACCESS-", logs);
+        Assert.DoesNotContain("privateMessage", logs);
+        Assert.Contains("GET", logs);
+    }
+
+    [Theory]
+    [InlineData(200, "invalid-private-payload")]
+    [InlineData(200, """{"code":"0","data":{"uid":"private-payload"}}""")]
+    [InlineData(403, """{"code":"50101","msg":"private-payload"}""")]
+    public async Task RestLogging_ProtectsMalformedAndFailedResponses(int status, string payload)
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["GET /api/v5/account/config"] = payload
+        }, (System.Net.HttpStatusCode)status);
+        var logger = new LogCapture();
+        var result = await new OkxRestApiClient(logger, Client(server).Options).Account.GetConfigurationAsync();
+        Assert.False(result.Success);
+        Assert.Single(server.Requests);
+        var logs = string.Join("\n", logger.Entries);
+        Assert.DoesNotContain("private-payload", logs);
+        Assert.DoesNotContain("OK-ACCESS-", logs);
+        Assert.Contains($"HTTP {status}", logs);
+    }
+
+    [Fact]
+    public async Task RestLogging_ProviderFailureDoesNotLoseOrReplayAnAcknowledgement()
+    {
+        using var server = new LocalOkxRestServer(new()
+        {
+            ["POST /api/v5/trade/cancel-order"] = """{"code":"0","data":[{"ordId":"45","sCode":"0","sMsg":""}]}"""
+        });
+        var logger = new LogCapture(throwOnWrite: true);
+        var result = await new OkxRestApiClient(logger, Client(server).Options).Trade.CancelOrderAsync("BTC-USDT", 45);
+        Assert.True(result.Success);
+        Assert.Equal(45, result.Data.OrderId);
+        Assert.Single(logger.Entries);
+        Assert.Single(server.Requests);
+    }
+
+    [Fact]
+    public async Task RestLogging_DoesNotForwardExceptionsDuringRequestConstruction()
+    {
+        using var server = new LocalOkxRestServer(new());
+        var logger = new LogCapture();
+        var trade = new OkxRestApiClient(logger, Client(server).Options).Trade;
+        var error = new InvalidOperationException("private-exception");
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            trade.ProcessOneRequestAsync<OkxTradeOrderCancel>(trade.GetUri("api/v5/trade/cancel-order"),
+                HttpMethod.Post, default, signed: true, bodyParameters: new() { ["clOrdId"] = new Func<object>(() => throw error) }));
+        Assert.Same(error, thrown);
+        Assert.Empty(logger.Entries);
+        Assert.Empty(server.Requests);
     }
 
     [Fact]

@@ -44,7 +44,7 @@ var quote = await api.Funding.EstimateQuoteAsync(
 
 Supply the deposit ID and an `OkxFundingTravelRuleQuestionnaire` with verified originator data. Check the specific OKX entity's requirements. The client validates the basic person and wallet choices, including the exchange ID and the name for an unlisted exchange. OKX determines the additional identity fields required. Do not guess them or automatically resubmit on timeout.
 
-An affirmative result includes deposits already unlocked. An empty or negative result does not confirm release. Inspect errors 58385–58389 and reconcile uncertain outcomes. The client suppresses its SDK logs during these two calls. Never log the complete result, HTTP headers, request body, raw response or questionnaire. External HTTP logging and other signed requests still need separate protection.
+An affirmative result includes deposits already unlocked. An empty or negative result does not confirm release. Inspect errors 58385–58389 and reconcile uncertain outcomes. These two calls also suppress the [REST diagnostic summary](../getting-started/authentication.md#rest-logging). Never log the complete result, HTTP headers, request body, raw response or questionnaire. Protect application and external HTTP logs separately.
 
 ## Method Catalog
 

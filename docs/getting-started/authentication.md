@@ -53,7 +53,7 @@ Typical public sections:
 
 ## Private Requests
 
-For [signed REST calls](https://www.okx.com/docs-v5/en/#overview-rest-authentication), the client uses UTC timestamps with millisecond precision and signs the HTTP method, path with query and exact body after the timestamp. Keep the host clock synchronized. Do not record request headers, raw bodies or complete call results. Verbose SDK and external HTTP logs can expose credentials and sensitive data.
+For [signed REST calls](https://www.okx.com/docs-v5/en/#overview-rest-authentication), the client uses UTC timestamps with millisecond precision and signs the HTTP method, path with query and exact body after the timestamp. Keep the host clock synchronized.
 
 Private requests require credentials:
 
@@ -110,6 +110,14 @@ var options = new OkxRestApiOptions
 var api = new OkxRestApiClient(options);
 api.SetApiCredentials("YOUR-API-KEY", "YOUR-API-SECRET", "YOUR-API-PASSPHRASE");
 ```
+
+## REST logging
+
+The REST client no longer forwards raw ApiSharp logs. For public and private calls, including `SignPublicRequests`, the configured logger receives only the client type, HTTP method, status, elapsed time and numeric error code when available. The summary is Debug for a normal SDK result and Warning for an SDK error. It describes transport and parsing, **not order acceptance**. Check the returned result and any per-item outcomes. [Travel Rule deposit calls](../reference/funding.md#travel-rule-deposits) emit no summary.
+
+This does not sanitize returned objects, application logs, external HTTP tracing or WebSocket logs. Never log complete call results: request headers can include the API key, passphrase and signature. Bodies, raw responses, error messages and exceptions may also contain private data. Disabling `RawResponse` alone is not sufficient.
+
+If earlier builds ran with verbose logging, check retained logs and downstream collectors under restricted access. If credentials were exposed, [revoke and replace the affected key](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html) and follow your incident response process. Updating the client does not clean up old logs.
 
 ## Security Notes
 
