@@ -104,7 +104,7 @@ public abstract class OkxBaseRestClient : RestApiClient
     // and individual outcomes together, including readable rows on failure.
     private readonly AsyncLocal<bool> _readingAcknowledgement = new();
 
-    internal async Task<RestCallResult<JToken>> SendAcknowledgementRequestAsync(Uri uri, ParameterCollection parameters,
+    internal async Task<RestCallResult<JToken>> SendAcknowledgementRequestAsync(Uri uri, ParameterCollection? parameters,
         CancellationToken ct, long? expiryTimestamp = null)
     {
         try

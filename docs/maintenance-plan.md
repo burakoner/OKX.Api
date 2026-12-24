@@ -15,8 +15,13 @@ Reviewed `1dd5dd0..7059447` (5.6.1001 to the 5.6.1224 candidate). **Publication 
 9. **Grid complete** — [Eleven commands](./reference/grid.md#command-acknowledgements). Four require item status. Seven require matching IDs and endpoint-specific fields. Queries and calculations unchanged.
 10. **Review checkpoint complete** — R5–R6, Recurring Buy and Grid rechecked below. Publication remains on hold.
 11. **Signal Bot complete** — [Nine commands](./reference/signal-bot.md#command-acknowledgements) and [sub-order reconciliation](./reference/signal-bot.md#sub-order-lifecycle). Keep channel, strategy, signal order and exchange order IDs separate. Existing numeric methods retained.
-12. **Block next** — Recheck RFQ and quote actions, single vs batch results and timestamp-only bulk acknowledgements. Preserve documented empty results. Review Signal Bot and Block together before release.
-13. **Final review** — Verify compatibility, docs, both targets, offline suite and the final package against the release commit.
+12. **Block complete** — [Thirteen commands](./reference/block.md#command-acknowledgements), [group RFQ execution and history](./reference/block.md#rfq-inputs-and-execution). Keep per-target acknowledgements separate from timestamps, configuration echoes and countdowns.
+13. **Review checkpoint complete** — Signal Bot and Block rechecked below. Publication remains on hold.
+14. **Final review next** — Verify compatibility, docs, both targets, offline suite and the final package against the release commit.
+
+Block evidence: 30 of 32 initial tests failed before fixes. The 86 new cases cover matching IDs and legs, partial cancellations, group allocations, execution vs history, maker settings, MMP and countdowns. Verified the seconds examples and millisecond fields separately. The Block REST example no longer sends commands. Both Release targets, examples and tests built without warnings; all 1,525 offline tests passed. No live commands or publication.
+
+Review checkpoint (Signal Bot and Block): keep the documented empty Signal Bot sub-order placement distinct from missing Block confirmations. Rechecked signal order IDs, RFQ vs quote IDs, signed arrays and no-body requests. Fixed duplicate exchange IDs falsely confirming two client cancellations. Added a history regression for a group with one filled and one failed account; its parent success flag does not confirm all fills.
 
 Signal Bot evidence: 28 of the initial 33 tests failed before fixes. The 62 new cases include contradictory stop replies, matching signals, statusless changes, valid empty placements, optional deadline headers and exact text IDs from triggered events through cancellation and lookup. Rechecked the R2 instrument-list choice and documented [conflicting OKX tables and examples](./reference/signal-bot.md#inputs-and-migration). Do not infer percentage-based margin changes or automatic TP/SL removal. Both Release targets, examples and tests built without warnings; all 1,439 offline tests passed. No live commands or publication.
 

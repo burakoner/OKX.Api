@@ -3,7 +3,7 @@
 /// <summary>
 /// OKX Rest Api Block Trading Client
 /// </summary>
-public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
+public partial class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 {
     /// <summary>
     /// Retrieves the list of counterparties that the user is permitted to trade with.
@@ -62,9 +62,10 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         string? tag,
         CancellationToken ct = default)
     {
+        if (ct.IsCancellationRequested) return Task.FromResult(new RestCallResult<OkxBlockRfq>(new CancellationRequestedError()));
         var parameters = CreateRfqRequestParameters(counterparties, legs, clientRfqId, anonymous, allowPartialExecution, accountAllocations, tag);
 
-        return ProcessOneRequestAsync<OkxBlockRfq>(GetUri("api/v5/rfq/create-rfq"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendBlockAsync<OkxBlockRfq>("create-rfq", parameters, ct, row => RfqMatches(row, parameters, clientRfqId));
     }
 
     /// <summary>
@@ -78,13 +79,7 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         string? rfqId = null,
         string? clientRfqId = null,
         CancellationToken ct = default)
-    {
-        var parameters = new ParameterCollection();
-        parameters.AddOptional("rfqId", rfqId);
-        parameters.AddOptional("clRfqId", clientRfqId);
-
-        return ProcessOneRequestAsync<OkxBlockCancelRfqResponse>(GetUri("api/v5/rfq/cancel-rfq"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
-    }
+        => CancelOneAsync<OkxBlockCancelRfqResponse>("cancel-rfq", rfqId, clientRfqId, ct);
 
     /// <summary>
     /// Cancel one or multiple active RFQ(s) in a single batch. Maximum 100 RFQ orders can be canceled per request.
@@ -99,11 +94,7 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         IEnumerable<string>? rfqIds = null,
         IEnumerable<string>? clientRfqIds = null,
         CancellationToken ct = default)
-    {
-        var parameters = CancelBatchParameters("rfqIds", rfqIds, "clRfqIds", clientRfqIds);
-
-        return ProcessListRequestAsync<OkxBlockCancelRfqResponse>(GetUri("api/v5/rfq/cancel-batch-rfqs"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
-    }
+        => CancelAsync<OkxBlockCancelRfqResponse>("cancel-batch-rfqs", true, rfqIds, clientRfqIds, ct);
 
     /// <summary>
     /// Cancels all active RFQs.
@@ -112,11 +103,11 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <returns></returns>
     public Task<RestCallResult<OkxTimestamp>> CancelAllRfqsAsync(CancellationToken ct = default)
     {
-        return ProcessOneRequestAsync<OkxTimestamp>(GetUri("api/v5/rfq/cancel-all-rfqs"), HttpMethod.Post, ct, signed: true);
+        return SendTimestampAsync("cancel-all-rfqs", ct);
     }
 
     /// <summary>
-    /// Executes a Quote. It is only used by the creator of the RFQ
+    /// Execute a quote as the RFQ creator. Check account outcomes even on failure. Never replay an uncertain fill.
     /// </summary>
     /// <param name="rfqId">RFQ ID .</param>
     /// <param name="quoteId">Quote ID.</param>
@@ -125,20 +116,33 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// *Note: tgtCcy and side of each leg will be same as ones in the RFQ. px will be the same as the ones in the Quote.</param>
     /// <param name="ct">Cancellation Token</param>
     /// <returns></returns>
-    public Task<RestCallResult<List<OkxBlockTrade>>> ExecuteQuoteAsync(
+    public async Task<RestCallResult<List<OkxBlockTrade>>> ExecuteQuoteAsync(
         string rfqId,
         string quoteId,
         IEnumerable<OkxBlockLegSize>? legs = null,
         CancellationToken ct = default)
     {
+        if (ct.IsCancellationRequested) return new(new CancellationRequestedError());
+        RequireId(rfqId, nameof(rfqId));
+        RequireId(quoteId, nameof(quoteId));
         var parameters = new ParameterCollection
         {
             { "rfqId", rfqId },
             { "quoteId", quoteId },
         };
-        if (legs != null) parameters.Add("legs", BodyArray(legs, item => item with { }));
-
-        return ProcessListRequestAsync<OkxBlockTrade>(GetUri("api/v5/rfq/execute-quote"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        var requested = legs?.Take(16).Select(leg =>
+        {
+            if (leg is null || string.IsNullOrWhiteSpace(leg.InstrumentId) || string.IsNullOrEmpty(leg.Size))
+                throw new ArgumentException("Supply an instrument and execution size for every leg.", nameof(legs));
+            OkxOrderInput.ValidateQuantity(leg.Size, nameof(leg.Size));
+            return leg with { };
+        }).ToArray();
+        if (requested?.Length is 0 or > 15) throw new ArgumentException("Supply 1–15 execution legs or omit them.", nameof(legs));
+        if (requested != null) parameters.Add("legs", requested);
+        var result = await SendBlockAsync<OkxBlockTrade>("execute-quote", parameters, ct,
+            row => ExecutionMatches(row, rfqId, quoteId, requested)).ConfigureAwait(false);
+        if (result.Data != null) result.Data.IsSuccessful = result.Success;
+        return result.As<List<OkxBlockTrade>>(result.Data is null ? [] : [result.Data]);
     }
 
     /// <summary>
@@ -164,9 +168,10 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         if (products is null) throw new ArgumentNullException(nameof(products));
         var parameters = new ParameterCollection();
         // ApiSharp serializes the body more than once. Resolve the source once, after rate limiting.
-        parameters.SetBody((Func<object>)(() => products.ToArray()));
+        parameters.SetBody(BodyArray(products, CaptureProduct, nameof(products)));
 
-        var result = await ProcessBooleanRequestAsync<OkxBooleanResponse>(GetUri("api/v5/rfq/maker-instrument-settings"), HttpMethod.Post, ct, bodyParameters: parameters).ConfigureAwait(false);
+        var result = await SendBlockAsync<OkxBooleanResponse>("maker-instrument-settings", parameters, ct,
+            row => row["result"] is JValue { Value: true }).ConfigureAwait(false);
         return result.As(result.Data?.Result);
     }
 
@@ -177,7 +182,7 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <returns></returns>
     public Task<RestCallResult<OkxTimestamp>> ResetMmpAsync(CancellationToken ct = default)
     {
-        return ProcessOneRequestAsync<OkxTimestamp>(GetUri("api/v5/rfq/mmp-reset"), HttpMethod.Post, ct, signed: true);
+        return SendTimestampAsync("mmp-reset", ct);
     }
 
     /// <summary>
@@ -192,6 +197,9 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <returns></returns>
     public Task<RestCallResult<OkxBlockMmp>> SetMmpAsync(int timeInterval, int frozenInterval, int countLimit, CancellationToken ct = default)
     {
+        if (timeInterval is < 0 or > 600000) throw new ArgumentOutOfRangeException(nameof(timeInterval));
+        if (frozenInterval < 0) throw new ArgumentOutOfRangeException(nameof(frozenInterval));
+        if (countLimit < 0) throw new ArgumentOutOfRangeException(nameof(countLimit));
         var parameters = new ParameterCollection
         {
             { "timeInterval", timeInterval.ToOkxString() },
@@ -199,7 +207,10 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
             { "countLimit", countLimit.ToOkxString() },
         };
 
-        return ProcessOneRequestAsync<OkxBlockMmp>(GetUri("api/v5/rfq/mmp-config"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendBlockAsync<OkxBlockMmp>("mmp-config", parameters, ct, row =>
+            Matches(row["timeInterval"], timeInterval.ToOkxString()) &&
+            Matches(row["frozenInterval"], frozenInterval.ToOkxString()) &&
+            Matches(row["countLimit"], countLimit.ToOkxString()));
     }
 
     /// <summary>
@@ -213,7 +224,7 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     }
 
     /// <summary>
-    /// Allows the user to Quote an RFQ that they are a counterparty to. The user MUST quote the entire RFQ and not part of the legs or part of the quantity. Partial quoting is not allowed.
+    /// Quote the entire RFQ. This replaces the existing active quote for that RFQ; two-sided quoting is not supported.
     /// </summary>
     /// <param name="rfqId">RFQ ID .</param>
     /// <param name="quoteSide">The trading direction of the Quote. Its value can be buy or sell. For example, if quoteSide is buy, all the legs are executed in their leg sides; otherwise, all the legs are executed in the opposite of their leg sides.</param>
@@ -234,7 +245,7 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         => CreateQuoteAsync(rfqId, quoteSide, legs, clientQuoteId, anonymous, expiresIn, null, ct);
 
     /// <summary>
-    /// Allows the user to Quote an RFQ that they are a counterparty to. The user MUST quote the entire RFQ and not part of the legs or part of the quantity. Partial quoting is not allowed.
+    /// Quote the entire RFQ. This replaces the existing active quote for that RFQ; two-sided quoting is not supported.
     /// </summary>
     /// <param name="rfqId">RFQ ID .</param>
     /// <param name="quoteSide">The trading direction of the Quote. Its value can be buy or sell. For example, if quoteSide is buy, all the legs are executed in their leg sides; otherwise, all the legs are executed in the opposite of their leg sides.</param>
@@ -255,13 +266,18 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         string? tag,
         CancellationToken ct = default)
     {
+        if (ct.IsCancellationRequested) return Task.FromResult(new RestCallResult<OkxBlockQuote>(new CancellationRequestedError()));
         var parameters = CreateQuoteRequestParameters(rfqId, quoteSide, legs, clientQuoteId, anonymous, expiresIn, tag);
 
-        return ProcessOneRequestAsync<OkxBlockQuote>(GetUri("api/v5/rfq/create-quote"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendBlockAsync<OkxBlockQuote>("create-quote", parameters, ct,
+            row => Created(row, clientQuoteId, rfqId) && Matches(row["quoteSide"], MapConverter.GetString(quoteSide)) &&
+                MatchLegs(row, (List<OkxBlockLegQuote>)parameters["legs"], (leg, actual) =>
+                    Matches(actual["instId"], leg.InstrumentId) && Matches(actual["side"], MapConverter.GetString(leg.Side)) &&
+                    SameNumber(actual["px"], leg.Price) && SameNumber(actual["sz"], leg.Size)));
     }
 
     /// <summary>
-    /// Cancels an existing active Quote you have created in response to an RFQ.
+    /// Cancel an active quote. Wait for creation first: replacing a quote can cause error 70400 on the old ID.
     /// </summary>
     /// <param name="quoteId">Quote ID.</param>
     /// <param name="clientQuoteId">Client-supplied Quote ID. Either quoteId or clQuoteId is required. If both clQuoteId and quoteId are passed, quoteId will be treated as primary identifier.</param>
@@ -273,14 +289,7 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         string? clientQuoteId = null,
         string? rfqId = null,
         CancellationToken ct = default)
-    {
-        var parameters = new ParameterCollection();
-        parameters.AddOptional("quoteId", quoteId);
-        parameters.AddOptional("clQuoteId", clientQuoteId);
-        parameters.AddOptional("rfqId", rfqId);
-
-        return ProcessOneRequestAsync<OkxBlockCancelQuoteResponse>(GetUri("api/v5/rfq/cancel-quote"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
-    }
+        => CancelOneAsync<OkxBlockCancelQuoteResponse>("cancel-quote", quoteId, clientQuoteId, ct, rfqId);
 
     /// <summary>
     /// Cancel one or multiple active Quote(s) in a single batch. Maximum 100 quote orders can be canceled per request.
@@ -293,11 +302,7 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         IEnumerable<string>? quoteIds = null,
         IEnumerable<string>? clientQuoteIds = null,
         CancellationToken ct = default)
-    {
-        var parameters = CancelBatchParameters("quoteIds", quoteIds, "clQuoteIds", clientQuoteIds);
-
-        return ProcessListRequestAsync<OkxBlockCancelQuoteResponse>(GetUri("api/v5/rfq/cancel-batch-quotes"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
-    }
+        => CancelAsync<OkxBlockCancelQuoteResponse>("cancel-batch-quotes", true, quoteIds, clientQuoteIds, ct);
 
     /// <summary>
     /// Cancels all active Quotes.
@@ -306,7 +311,7 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <returns></returns>
     public Task<RestCallResult<OkxTimestamp>> CancelAllQuotesAsync(CancellationToken ct = default)
     {
-        return ProcessOneRequestAsync<OkxTimestamp>(GetUri("api/v5/rfq/cancel-all-quotes"), HttpMethod.Post, ct, signed: true);
+        return SendTimestampAsync("cancel-all-quotes", ct);
     }
 
     /// <summary>
@@ -319,12 +324,13 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <returns></returns>
     public Task<RestCallResult<OkxCancelAllAfter>> CancelAllQuotesAfterAsync(int timeout, CancellationToken ct = default)
     {
+        if (timeout != 0 && (timeout < 10 || timeout > 120)) throw new ArgumentOutOfRangeException(nameof(timeout));
         var parameters = new ParameterCollection
         {
             { "timeOut", timeout.ToOkxString() },
         };
 
-        return ProcessOneRequestAsync<OkxCancelAllAfter>(GetUri("api/v5/rfq/cancel-all-after"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        return SendBlockAsync<OkxCancelAllAfter>("cancel-all-after", parameters, ct, row => CountdownMatches(row, timeout));
     }
 
     /// <summary>
@@ -438,8 +444,8 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("isSuccessful", isSuccessful);
         parameters.AddOptional("beginId", beginId);
         parameters.AddOptional("endId", endId);
-        parameters.AddOptional("beginTs", beginTimestamp);
-        parameters.AddOptional("endTs", endTimestamp);
+        parameters.AddOptional("beginTs", beginTimestamp?.ToOkxString());
+        parameters.AddOptional("endTs", endTimestamp?.ToOkxString());
         parameters.AddOptional("limit", limit.ToOkxString());
 
         return ProcessListRequestAsync<OkxBlockTrade>(GetUri("api/v5/rfq/trades"), HttpMethod.Get, ct, signed: true, queryParameters: parameters);
@@ -524,26 +530,6 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         return ProcessListRequestAsync<OkxBlockPublicRecentTrade>(GetUri("api/v5/market/block-trades"), HttpMethod.Get, ct, signed: false, queryParameters: parameters);
     }
 
-    private static ParameterCollection CancelBatchParameters(string field, IEnumerable<string>? ids,
-        string clientField, IEnumerable<string>? clientIds)
-    {
-        if (ids is null && clientIds is null)
-            throw new ArgumentException($"Supply {field} or {clientField}.");
-
-        var parameters = new ParameterCollection();
-        if (ids != null && ReferenceEquals(ids, clientIds))
-        {
-            var shared = new Lazy<object>(BodyArray(ids, requiredField: field, maximum: 100));
-            Func<object> capture = () => shared.Value;
-            parameters.Add(field, capture);
-            parameters.Add(clientField, capture);
-            return parameters;
-        }
-        if (ids != null) parameters.Add(field, BodyArray(ids, requiredField: field, maximum: 100));
-        if (clientIds != null) parameters.Add(clientField, BodyArray(clientIds, requiredField: clientField, maximum: 100));
-        return parameters;
-    }
-
     private static ParameterCollection CreateRfqRequestParameters(
         IEnumerable<string> counterparties,
         IEnumerable<OkxBlockLegRequest> legs,
@@ -553,24 +539,29 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         IEnumerable<OkxBlockAllocationRequest>? accountAllocations,
         string? tag)
     {
+        if (clientRfqId != null) ValidateLabel(clientRfqId, 32, nameof(clientRfqId));
+        if (tag != null) ValidateLabel(tag, 16, nameof(tag));
+        var captured = legs.Take(16).Select(leg =>
+        {
+            if (leg is null) throw new ArgumentException("A leg is required.", nameof(legs));
+            CheckLeg(leg.InstrumentId, leg.Size, leg.Side, leg.TargetCurrency);
+            if (!string.IsNullOrEmpty(leg.LimitPrice)) OkxOrderInput.ValidateQuantity(leg.LimitPrice, nameof(leg.LimitPrice));
+            return leg with { };
+        }).ToArray();
+        if (captured.Length is < 1 or > 15) throw new ArgumentException("Supply 1–15 RFQ legs.", nameof(legs));
+        if (captured.Any(l => string.IsNullOrEmpty(l.LimitPrice)) && captured.Any(l => !string.IsNullOrEmpty(l.LimitPrice)))
+            throw new ArgumentException("Supply limit prices on all legs for automatic execution, or none.", nameof(legs));
+
         var parameters = new ParameterCollection
         {
             { "counterparties", BodyArray(counterparties, requiredField: nameof(counterparties)) },
-            { "legs", BodyArray(legs, leg => leg with { }, nameof(legs), maximum: 15) },
+            { "legs", captured },
             { "anonymous", anonymous },
             { "allowPartialExecution", allowPartialExecution },
         };
         parameters.AddOptional("clRfqId", clientRfqId);
         parameters.AddOptional("tag", tag ?? OkxConstants.BrokerId);
-        if (accountAllocations != null)
-        {
-            var allocations = new OkxNestedBodyArrays<OkxBlockAllocationLegRequest>(leg => leg with { });
-            parameters.Add("acctAlloc", BodyArray(accountAllocations, account => account with
-            {
-                Legs = allocations.Capture(account.Legs) is { Length: > 0 } captured ? captured
-                    : throw new ArgumentException("An RFQ allocation requires legs.", nameof(accountAllocations))
-            }));
-        }
+        if (accountAllocations != null) parameters.Add("acctAlloc", CaptureAllocations(accountAllocations, captured));
         return parameters;
     }
 
@@ -583,10 +574,22 @@ public class OkxBlockRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         int? expiresIn,
         string? tag)
     {
+        RequireId(rfqId, nameof(rfqId));
+        if (clientQuoteId != null) ValidateLabel(clientQuoteId, 32, nameof(clientQuoteId));
+        if (tag != null) ValidateLabel(tag, 16, nameof(tag));
+        if (expiresIn is < 10 or > 120) throw new ArgumentOutOfRangeException(nameof(expiresIn));
+        if (quoteSide is not (OkxTradeOrderSide.Buy or OkxTradeOrderSide.Sell))
+            throw new ArgumentOutOfRangeException(nameof(quoteSide));
         var parameters = new ParameterCollection
         {
             { "rfqId", rfqId },
-            { "legs", BodyArray(legs, leg => leg with { }, nameof(legs)) },
+            { "legs", BodyArray(legs, leg =>
+                {
+                    CheckLeg(leg.InstrumentId, leg.Size, leg.Side, leg.TargetCurrency);
+                    if (leg.Price is null) throw new ArgumentNullException(nameof(leg.Price));
+                    OkxOrderInput.ValidateQuantity(leg.Price, nameof(leg.Price));
+                    return leg with { };
+                }, nameof(legs), maximum: 15)() },
             { "anonymous", anonymous },
         };
         parameters.AddEnum("quoteSide", quoteSide);

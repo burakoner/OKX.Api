@@ -45,8 +45,16 @@ public record OkxBlockLegTrade
     /// <summary>
     /// Last traded ID.
     /// </summary>
+    [JsonIgnore]
+    public long TradeId
+    {
+        get => long.TryParse(TradeIdText, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0;
+        set => TradeIdText = value.ToOkxString();
+    }
+
+    /// <summary>Exact OKX identifier. Prefer this over the numeric projection, which returns zero for missing or non-Int64 IDs.</summary>
     [JsonProperty("tradeId")]
-    public long TradeId { get; set; }
+    public string TradeIdText { get; set; } = string.Empty;
 
     /// <summary>
     /// The quote currency used for trading. Only applicable to SPOT.

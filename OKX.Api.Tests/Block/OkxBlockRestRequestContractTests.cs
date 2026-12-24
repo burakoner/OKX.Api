@@ -20,7 +20,7 @@ public class OkxBlockRestRequestContractTests
                 new OkxBlockLegRequest
                 {
                     InstrumentId = "BTC-USDT-SWAP",
-                    Size = "25",
+                    Size = "10",
                     Side = OkxTradeOrderSide.Buy
                 }
             ],
@@ -43,12 +43,12 @@ public class OkxBlockRestRequestContractTests
                     ]
                 }
             ],
-            tag: "rfq-tag");
+            tag: "rfqTag");
 
         var payload = SerializeParameters(parameters);
 
         Assert.Equal("rfq01", payload["clRfqId"]?.Value<string>());
-        Assert.Equal("rfq-tag", payload["tag"]?.Value<string>());
+        Assert.Equal("rfqTag", payload["tag"]?.Value<string>());
         Assert.False(payload["allowPartialExecution"]!.Value<bool>());
 
         var accountAllocations = Assert.IsAssignableFrom<JArray>(payload["acctAlloc"]);
@@ -82,14 +82,14 @@ public class OkxBlockRestRequestContractTests
             clientQuoteId: "q001",
             anonymous: true,
             expiresIn: 30,
-            tag: "quote-tag");
+            tag: "quoteTag");
 
         var payload = SerializeParameters(parameters);
 
         Assert.Equal("22539", payload["rfqId"]?.Value<string>());
         Assert.Equal("q001", payload["clQuoteId"]?.Value<string>());
         Assert.Null(payload["clRfqId"]);
-        Assert.Equal("quote-tag", payload["tag"]?.Value<string>());
+        Assert.Equal("quoteTag", payload["tag"]?.Value<string>());
         Assert.Equal("buy", payload["quoteSide"]?.Value<string>());
         Assert.Equal("30", payload["expiresIn"]?.Value<string>());
     }

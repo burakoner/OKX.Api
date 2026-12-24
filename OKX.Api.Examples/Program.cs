@@ -545,12 +545,8 @@ internal static class Program
         _ = await api.Block.GetPublicExecutedTradesAsync();
         _ = await api.Block.GetPublicRecentTradesAsync(ExampleFutureInstrumentId);
 
-        _ = await api.Block.CreateRfqAsync([], []);
-        _ = await api.Block.CancelAllRfqsAsync();
-        _ = await api.Block.SetQuoteProductsAsync([]);
-        _ = await api.Block.CreateQuoteAsync(string.Empty, OkxTradeOrderSide.Buy, []);
-        _ = await api.Block.CancelAllQuotesAsync();
-        _ = await api.Block.CancelAllQuotesAfterAsync(30);
+        // No blanket cancellations or quote replacements in the read-only example.
+        _ = await api.Block.GetMmpAsync();
     }
     #endregion
 
