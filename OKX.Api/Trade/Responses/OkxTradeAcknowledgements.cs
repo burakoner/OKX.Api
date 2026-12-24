@@ -1,6 +1,6 @@
 namespace OKX.Api.Trade;
 
-// Shared by the six REST and six WS Trade commands. Do not apply these rules to
+// Shared by Trade commands and REST Algo cancellation. Do not apply these rules to
 // other endpoints that also use "data" (including legitimate empty lists).
 internal static class OkxTradeAcknowledgements
 {
@@ -32,8 +32,7 @@ internal static class OkxTradeAcknowledgements
                 }
 
                 // A rejected order may not have an ID. Never infer acceptance without one.
-                if (status == 0 && (obj["ordId"]?.Type is not (JTokenType.String or JTokenType.Integer)
-                    || !long.TryParse(obj["ordId"]!.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0))
+                if (status == 0 && !HasOrderId<T>(obj))
                 {
                     complete = false;
                     continue;
@@ -79,7 +78,18 @@ internal static class OkxTradeAcknowledgements
             error = new ServerError(rejection, detail, subCode);
         }
 
-        // A single-result API cannot choose between multiple replies.
-        return (items.Count == 0 || single && rows?.Count != 1 ? null : items, error);
+        // Algo cancellation returns a list even for one target. Only scalar Trade calls
+        // must avoid choosing a single reply out of several inconsistent rows.
+        var scalar = single && typeof(T) != typeof(OkxAlgoCancelOrderResponse);
+        return (items.Count == 0 || scalar && rows?.Count != 1 ? null : items, error);
+    }
+
+    private static bool HasOrderId<T>(JObject row)
+    {
+        // Algo IDs are strings and need not fit a Trade order's Int64 representation.
+        if (typeof(T) == typeof(OkxAlgoCancelOrderResponse))
+            return row["algoId"] is JValue { Value: string algoId } && !string.IsNullOrWhiteSpace(algoId);
+        return row["ordId"]?.Type is JTokenType.String or JTokenType.Integer
+            && long.TryParse(row["ordId"]!.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0;
     }
 }

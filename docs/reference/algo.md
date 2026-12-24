@@ -92,6 +92,20 @@ var stops = await api.Algo.GetOpenOrdersAsync(
 
 No other order-type combination is valid. History requires either `algoOrderState` (`Effective`, `Canceled`, or `Failed`) or `algoId`. Both query endpoints accept only SPOT, MARGIN, SWAP, and FUTURES instrument filters.
 
+## Cancel algo orders
+
+[`CancelOrderAsync` and `CancelOrdersAsync`](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-cancel-algo-order) use the same signed `POST /api/v5/trade/cancel-algos` array. Send 1–10 unfilled orders. For each, supply `InstrumentId` and at least one of `AlgoOrderId` or [`AlgoClientOrderId`](https://www.okx.com/docs-v5/log_en/#2025-09-26). Both IDs are strings on the wire. OKX gives `algoId` priority when both are present. For a client ID alone, use a one-item batch.
+
+**Compatibility:** Leave an unused ID null, not blank. Missing targets, blank identifiers, null entries and invalid batch sizes are rejected before sending. The client reads the source once, copies each row before advancing the iterator, and never splits or replays a batch.
+
+The [OKX limit](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-cancel-algo-order) is 20 **orders** per two seconds per user and instrument, or per user and option family. The local guard groups [option contract names](https://www.okx.com/en-gb/help/i-okx-options-introduction) by the prefix before expiry, strike and C/P, keeping USD and USD_UM separate. A mixed batch reserves all scopes together. Pending calls count through completion and for two seconds afterwards. `RateLimitingBehavior.Wait` waits with cancellation support; `Fail` returns a local `ClientRateLimitError` before submission. The guard uses `RateLimiterEnabled` and is scoped to one `OkxRestApiOptions` instance. Coordinate other clients and keys for the same user separately. Existing HTTP limits still apply.
+
+Check both the call and every returned row:
+
+- One cancellation with a rejected `sCode` fails the call and retains the rejection. For a multi-order batch, `Success=true` means a complete code-zero response, not that every item succeeded. Check `ErrorCode` and `ErrorMessage` for each item. Aggregate failures 1 and 2 retain readable rows.
+- Each accepted item needs a nonblank string `algoId`. Missing or extra rows, invalid codes and inconsistent exchange IDs fail the check. Row order is not assumed. Rejections can lack IDs. A client-only request cannot be fully correlated from this response: OKX deprecates the response fields `algoClOrdId`, `clOrdId` and `tag`, exposed as `ClientAlgoOrderId`, `ClientOrderId` and `Tag`.
+- Inspect `Data` even on failure. A partial response does not establish which orders remain open. Confirm the final state with [algo order details](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-get-algo-order-details) or [algo order updates](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-ws-algo-orders-channel) before considering another cancellation.
+
 ## Method Catalog
 
 - `PlaceOrderAsync`

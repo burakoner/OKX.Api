@@ -5,6 +5,14 @@
 /// </summary>
 public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 {
+    // ApiSharp's error hook receives no URI. Only defer to the complete acknowledgement
+    // reader for this async cancellation call, never for concurrent Algo queries or orders.
+    private readonly AsyncLocal<bool> _readingCancellation = new();
+
+    /// <inheritdoc />
+    protected override Task<ServerError?> TryParseErrorAsync(JToken message)
+        => _readingCancellation.Value ? Task.FromResult<ServerError?>(null) : base.TryParseErrorAsync(message);
+
     /// <summary>
     /// Place a conditional, OCO, standalone chase, trigger, trailing stop, TWAP, iceberg, or smart iceberg algo order.
     /// </summary>
@@ -220,7 +228,7 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     }
 
     /// <summary>
-    /// Cancel unfilled algo orders(trigger order, oco order, conditional order). A maximum of 10 orders can be canceled at a time. Request parameters should be passed in the form of an array.
+    /// Request cancellation of one unfilled algo order. Check the returned item and confirm the final state separately.
     /// </summary>
     /// <param name="algoOrderId">Algo ID</param>
     /// <param name="instrumentId">	Instrument ID, e.g. BTC-USDT</param>
@@ -230,17 +238,68 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         => CancelOrdersAsync([new() { AlgoOrderId = algoOrderId.ToOkxString(), InstrumentId = instrumentId }], ct);
     
     /// <summary>
-    /// Cancel unfilled algo orders(trigger order, oco order, conditional order). A maximum of 10 orders can be canceled at a time. Request parameters should be passed in the form of an array.
+    /// Cancel 1–10 unfilled algo orders in one array. Each requires instId and either algoId or algoClOrdId.
+    /// OKX uses algoId when both are supplied. Inspect individual results even on failure; do not replay uncertain cancellations.
     /// </summary>
     /// <param name="orders">Orders to Cancel</param>
     /// <param name="ct">Cancellation Token</param>
     /// <returns></returns>
-    public Task<RestCallResult<List<OkxAlgoCancelOrderResponse>>> CancelOrdersAsync(IEnumerable<OkxAlgoCancelOrderRequest> orders, CancellationToken ct = default)
+    public async Task<RestCallResult<List<OkxAlgoCancelOrderResponse>>> CancelOrdersAsync(IEnumerable<OkxAlgoCancelOrderRequest> orders, CancellationToken ct = default)
     {
+        if (orders is null) throw new ArgumentNullException(nameof(orders));
+        ct.ThrowIfCancellationRequested();
+        var payload = new List<OkxAlgoCancelOrderRequest>(10);
+        foreach (var order in orders)
+        {
+            if (payload.Count == 10)
+                throw new ArgumentException("At most 10 algo orders can be canceled at once.", nameof(orders));
+            var item = order is null ? null : order with { };
+            if (item is null || string.IsNullOrWhiteSpace(item.InstrumentId))
+                throw new ArgumentException("Each cancellation requires an instrument ID.", nameof(orders));
+            if (item.AlgoOrderId is null && item.AlgoClientOrderId is null)
+                throw new ArgumentException("Supply an algo order ID or a client algo order ID.", nameof(orders));
+            if (item.AlgoOrderId != null && string.IsNullOrWhiteSpace(item.AlgoOrderId) ||
+                item.AlgoClientOrderId != null && string.IsNullOrWhiteSpace(item.AlgoClientOrderId))
+                throw new ArgumentException("Omit unused identifiers instead of sending blank values.", nameof(orders));
+            payload.Add(item);
+        }
+        if (payload.Count == 0) throw new ArgumentException("Supply at least one algo order.", nameof(orders));
+        var limitEnabled = Options.RateLimiterEnabled;
+        using var reservation = limitEnabled
+            ? await Options.AlgoCancelLimit.ReserveAsync(payload, Options.RateLimitingBehavior, ct).ConfigureAwait(false)
+            : null;
+        if (limitEnabled && reservation is null)
+            return new(new ClientRateLimitError("Local algo cancellation limit reached. No orders were sent."));
         var parameters = new ParameterCollection();
-        parameters.SetBody(orders);
+        parameters.SetBody(payload);
 
-        return ProcessListRequestAsync<OkxAlgoCancelOrderResponse>(GetUri("api/v5/trade/cancel-algos"), HttpMethod.Post, ct, signed: true, bodyParameters: parameters);
+        RestCallResult<JToken> result;
+        try
+        {
+            _readingCancellation.Value = true;
+            result = await SendRawRequestAsync<JToken>(GetUri("api/v5/trade/cancel-algos"), HttpMethod.Post, ct,
+                signed: true, bodyParameters: parameters).ConfigureAwait(false);
+        }
+        finally
+        {
+            _readingCancellation.Value = false;
+        }
+        var raw = Options.RawResponse ? result.Raw ?? "" : "";
+        if (!result.Success) return new(result.Request, result.Response, raw, result.Error);
+        var (items, error) = OkxTradeAcknowledgements.Read<OkxAlgoCancelOrderResponse>(
+            result.Data, payload.Count, single: payload.Count == 1, socket: false);
+        if (error is null && items != null)
+        {
+            // A client-only target need not be echoed. Reserve known exchange IDs first, regardless of reply order.
+            var reported = items.Select(item => item.AlgoOrderId).ToList();
+            var unidentified = items.Count(item => item.ErrorCode != "0" && string.IsNullOrWhiteSpace(item.AlgoOrderId));
+            var missing = 0;
+            foreach (var order in payload)
+                if (order.AlgoOrderId is string id && !reported.Remove(id)) missing++;
+            if (missing > unidentified)
+                error = new ServerError("Unexpected algo cancellation ID. Reconcile orders before retrying.");
+        }
+        return new(result.Request, result.Response, items, raw, error);
     }
 
     /// <summary>

@@ -15,13 +15,13 @@ public record OkxAlgoCancelOrderRequest
     /// Algo ID
     /// Either algoId or algoClOrdId is required. If both are passed, algoId will be used.
     /// </summary>
-    [JsonProperty("algoId")]
+    [JsonProperty("algoId", NullValueHandling = NullValueHandling.Ignore)]
     public string? AlgoOrderId { get; set; }
 
     /// <summary>
     /// Client-supplied Algo ID
     /// Either algoId or algoClOrdId is required. If both are passed, algoId will be used.
     /// </summary>
-    [JsonProperty("algoClOrdId")]
+    [JsonProperty("algoClOrdId", NullValueHandling = NullValueHandling.Ignore)]
     public string? AlgoClientOrderId { get; set; }
 }

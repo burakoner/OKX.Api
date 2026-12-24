@@ -11,6 +11,8 @@ public class OkxRestApiOptions : RestApiClientOptions
     /// </summary>
     public OkxTradeRateLimiter? TradeRateLimiter { get; set; }
 
+    internal OkxAlgoCancelLimit AlgoCancelLimit { get; } = new();
+
     /// <summary>
     /// Receive Window
     /// </summary>
