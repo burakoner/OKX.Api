@@ -6,6 +6,7 @@ Release notes are split into smaller files so GitHub and NuGet users can navigat
 
 ## Current Pages
 
+- [5.6.1224: changes, migration and known limitations](./2026.md#version-561224)
 - [2026 Releases](./2026.md)
 - [2023-2025 Archive](./archive-2023-2025.md)
 

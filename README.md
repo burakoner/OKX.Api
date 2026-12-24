@@ -70,15 +70,15 @@ await ws.UnsubscribeAsync(subscription.Data!);
 
 ## Documentation
 
-The root `README` is intentionally short. Full documentation now lives in [`docs/`](./docs/index.md).
+The root `README` is intentionally short. Full documentation now lives in [`docs/`](https://github.com/burakoner/OKX.Api/blob/master/docs/index.md).
 
-- [Documentation Home](./docs/index.md)
-- [Installation](./docs/getting-started/installation.md)
-- [Creating REST Clients](./docs/getting-started/creating-rest-clients.md)
-- [Authentication and Public vs Private Requests](./docs/getting-started/authentication.md)
-- [WebSocket Quick Start](./docs/getting-started/websocket-client.md)
-- [REST Client Reference](./docs/reference/index.md)
-- [Changelog](./docs/changelog/index.md)
+- [Documentation Home](https://github.com/burakoner/OKX.Api/blob/master/docs/index.md)
+- [Installation](https://github.com/burakoner/OKX.Api/blob/master/docs/getting-started/installation.md)
+- [Creating REST Clients](https://github.com/burakoner/OKX.Api/blob/master/docs/getting-started/creating-rest-clients.md)
+- [Authentication and Public vs Private Requests](https://github.com/burakoner/OKX.Api/blob/master/docs/getting-started/authentication.md)
+- [WebSocket Quick Start](https://github.com/burakoner/OKX.Api/blob/master/docs/getting-started/websocket-client.md)
+- [REST Client Reference](https://github.com/burakoner/OKX.Api/blob/master/docs/reference/index.md)
+- [Changelog](https://github.com/burakoner/OKX.Api/blob/master/docs/changelog/index.md)
 
 ## REST Sections
 
@@ -102,23 +102,23 @@ The root `README` is intentionally short. Full documentation now lives in [`docs
 - `Broker`
 - `Affiliate`
 
-Each section now has its own reference page under [`docs/reference`](./docs/reference/index.md).
+Each section now has its own reference page under [`docs/reference`](https://github.com/burakoner/OKX.Api/blob/master/docs/reference/index.md).
 
 ## Examples
 
 The repository includes a dedicated examples project:
 
-- [OKX.Api.Examples/Program.cs](./OKX.Api.Examples/Program.cs)
+- [OKX.Api.Examples/Program.cs](https://github.com/burakoner/OKX.Api/blob/master/OKX.Api.Examples/Program.cs)
 
 It contains end-to-end sample calls across REST and WebSocket sections and is a good place to explore the current API surface quickly.
 
 ## Changelog
 
-Release notes were moved out of the root file into split documents:
+Read the [5.6.1224 migration notes and known limitations](https://github.com/burakoner/OKX.Api/blob/master/docs/changelog/2026.md#version-561224) before upgrading.
 
-- [Changelog Index](./docs/changelog/index.md)
-- [2026 Releases](./docs/changelog/2026.md)
-- [2023-2025 Archive](./docs/changelog/archive-2023-2025.md)
+- [Changelog Index](https://github.com/burakoner/OKX.Api/blob/master/docs/changelog/index.md)
+- [2026 Releases](https://github.com/burakoner/OKX.Api/blob/master/docs/changelog/2026.md)
+- [2023-2025 Archive](https://github.com/burakoner/OKX.Api/blob/master/docs/changelog/archive-2023-2025.md)
 
 ## Official OKX Documentation
 

@@ -14,14 +14,14 @@
 		<FileVersion>5.6.1224</FileVersion>
 		<PackageVersion>5.6.1224</PackageVersion>
 		<AssemblyVersion>5.6.1224</AssemblyVersion>
-		<Description>OKX V5 Api Wrapper. Up-to-date, most-complete, well-organized, well-documented, easy-to-use, multi-task and multi-thread compatible OKX Cryptocurrency Exchange Rest and Websocket Api Wrapper</Description>
+		<Description>.NET client for the OKX V5 REST and WebSocket APIs, with typed models for market data, trading, account management and funding.</Description>
 		<PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
-		<PackageTags>OKX;OKEX;Binance;BNB;BTC;Api;Client;Rest;Web;Websocket;Socket;Wrapper;Crypto;Currency;Cryptocurrency;Exchange;Trade;Trading;Bitcoin;Spot;Margin;Futures;Derivates;Stock;Options;Swap;</PackageTags>
+		<PackageTags>OKX;OKEX;API;Client;REST;WebSocket;Cryptocurrency;Exchange;Trading;MarketData;Spot;Margin;Futures;Derivatives;Options;Swap</PackageTags>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
 		<GenerateDocumentationFile>True</GenerateDocumentationFile>
 		<ProduceReferenceAssembly>True</ProduceReferenceAssembly>
 		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-		<PackageReleaseNotes>Please refer to changelog at Github https://github.com/burakoner/OKX.Api/blob/master/docs/changelog/index.md</PackageReleaseNotes>
+		<PackageReleaseNotes>15 new REST operations, WebSocket updates, safer logging and stricter input and response checks. Some invalid requests now fail locally. Reconcile transfers, group fills and batch results before retrying. Migration notes and known limitations: https://github.com/burakoner/OKX.Api/blob/master/docs/changelog/2026.md#version-561224</PackageReleaseNotes>
 		<PackageProjectUrl>https://github.com/burakoner/OKX.Api</PackageProjectUrl>
 		<RepositoryUrl>https://github.com/burakoner/OKX.Api</RepositoryUrl>
 		<PackageReadmeFile>README.md</PackageReadmeFile>

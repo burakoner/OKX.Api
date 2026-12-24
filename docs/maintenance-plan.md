@@ -1,8 +1,12 @@
 # Maintenance Execution Contract
 
+## Release preparation — 5.6.1224
+
+The December 24 scope is closed for local packaging. Keep the current implementation, ship the [migration notes and known limitations](./changelog/2026.md#version-561224) with the package and leave the findings below documented. No further fixes are included in this packaging step. Preparation does not indicate that the earlier findings have been resolved or that the package has been published.
+
 ## December 24 final release review
 
-**Do not publish 5.6.1224.** Reviewed `5.6.1001..d3baedd` (19 commits). The findings below are offline reproductions, not evidence of live incidents. Compare the [OKX change log](https://www.okx.com/docs-v5/log_en/) with the endpoint tables linked below.
+**Review recommendation at the time: hold publication.** Reviewed `5.6.1001..d3baedd` (19 commits). The findings below are offline reproductions, not evidence of live incidents. Compare the [OKX change log](https://www.okx.com/docs-v5/log_en/) with the endpoint tables linked below.
 
 ### Approved release scope: V1–V3 only
 
@@ -318,7 +322,7 @@ Final code/docs look-back retained the pinned SDK lifecycle, per-channel wire di
 
 ## Operational Watch Items
 
-- **December 29, 2026** — Recheck the [scheduled split records](https://www.okx.com/docs-v5/log_en/) after rollout. Response parsing is ready. Do not expect WS fills or a historical backfill.
+- **January 5, 2027** — Recheck the [scheduled split records](https://www.okx.com/docs-v5/log_en/) after rollout. Response parsing is ready. Do not expect WS fills or a historical backfill.
 - **January 11, 2027** — The December 23 [port revision](https://www.okx.com/docs-v5/log_en/) supersedes the October deadline. Check custom public internet and Colo URLs. Built-in URLs already use 443.
 - [SBE order entry and private data](https://www.okx.com/docs-v5/en/#order-book-trading-sbe-integration) launched on December 16. Binary schemas and connection handling require a separate implementation decision. The JSON client does not implement SBE.
 - The upcoming Signal Clone entry still has no matching `create-sgl-link` section in the current main API reference. Recheck before implementing.
