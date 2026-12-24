@@ -46,7 +46,7 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     /// <param name="callbackSpread">Callback price variance</param>
     /// <param name="activePrice">Active price</param>
     /// 
-    /// <param name="priceVariance">Price Variance</param>
+    /// <param name="priceVariance">Legacy TWAP selector. For a percentage use PlaceTwapOrderAsync. Spread requires priceSpread.</param>
     /// <param name="priceSpread">Price Spread</param>
     /// <param name="sizeLimit">Average TWAP amount or minimum size per smart iceberg execution.</param>
     /// <param name="priceLimit">TWAP or smart iceberg price limit.</param>
@@ -134,6 +134,23 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         OkxAlgoSmartIcebergAggressiveness? aggressiveness = null,
         IEnumerable<OkxAlgoSmartIcebergTriggerParameters>? smartIcebergTriggerParameters = null)
     {
+        if (size.HasValue == closeFraction.HasValue)
+            throw new ArgumentException("Supply either size or closeFraction, not both.");
+        if (size.HasValue) OkxOrderInput.RequirePositive(size.Value, nameof(size));
+        if (closeFraction.HasValue)
+        {
+            if (closeFraction != 1 || algoOrderType is not (OkxAlgoOrderType.Conditional or OkxAlgoOrderType.OCO))
+                throw new ArgumentException("Only a full close (1) on conditional or OCO orders is supported.", nameof(closeFraction));
+            if (positionSide == OkxTradePositionSide.Net && reduceOnly != true)
+                throw new ArgumentException("Full close in net mode requires reduceOnly.", nameof(reduceOnly));
+            if (tpOrderPrice is not (null or -1) || slOrderPrice is not (null or -1))
+                throw new ArgumentException("Full close requires market TP/SL execution.", nameof(closeFraction));
+        }
+        if (priceVariance is not (null or OkxPriceVariance.Spread))
+            throw new ArgumentException("A selector cannot supply pxVar. Use PlaceTwapOrderAsync with priceVarianceRatio.", nameof(priceVariance));
+        if (algoOrderType != OkxAlgoOrderType.TWAP && (priceVariance.HasValue || priceSpread.HasValue || timeInterval.HasValue))
+            throw new ArgumentException("Price variance, spread and time interval require a TWAP order.", nameof(algoOrderType));
+
         var attachedAlgoOrderList = attachedAlgoOrders?.ToList();
         var advancedChaseParameterList = advancedChaseParameters?.ToList();
         var smartIcebergTriggerParameterList = smartIcebergTriggerParameters?.ToList();
@@ -152,21 +169,10 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
             aggressiveness,
             smartIcebergTriggerParameterList);
 
-        // Common
-        var parameters = new ParameterCollection();
-        parameters.AddOptional("instId", instrumentId);
-        parameters.AddEnum("tdMode", tradeMode);
-        parameters.AddEnum("side", orderSide);
-        parameters.AddEnum("ordType", algoOrderType);
-
-        // Optional
-        parameters.AddOptional("ccy", currency);
-        parameters.AddOptionalEnum("posSide", positionSide);
-        parameters.AddOptional("sz", size?.ToOkxString());
+        var parameters = CreatePlaceParameters(instrumentId, tradeMode, orderSide, algoOrderType,
+            size, currency, positionSide, clientOrderId, tradeQuoteCurrency);
         parameters.AddOptionalEnum("tgtCcy", quantityType);
-        parameters.AddOptional("algoClOrdId", clientOrderId);
         parameters.AddOptional("closeFraction", closeFraction?.ToOkxString());
-        parameters.AddOptional("tradeQuoteCcy", tradeQuoteCurrency);
 
         // Take Profit / Stop Loss
         parameters.AddOptional("tpTriggerPx", tpTriggerPrice?.ToOkxString());
@@ -200,23 +206,59 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         parameters.AddOptional("activePx", activePrice?.ToOkxString());
         // parameters.AddOptional("reduceOnly", reduceOnly);
 
-        // TWAP Order
-        parameters.AddOptionalEnum("pxVar", priceVariance);
-        parameters.AddOptional("pxSpread", priceSpread?.ToOkxString());
-        parameters.AddOptional("szLimit", sizeLimit?.ToOkxString());
-        parameters.AddOptional("pxLimit", priceLimit?.ToOkxString());
-        parameters.AddOptional("timeInterval", timeInterval?.ToOkxString());
+        if (algoOrderType == OkxAlgoOrderType.TWAP)
+            AddTwapParameters(parameters, sizeLimit, priceLimit, timeInterval, null, priceSpread);
+        else
+        {
+            parameters.AddOptional("szLimit", sizeLimit?.ToOkxString());
+            parameters.AddOptional("pxLimit", priceLimit?.ToOkxString());
+        }
 
         // Smart Iceberg Order
         parameters.AddOptional("lmtOrderNumber", limitOrderNumber?.ToOkxString());
         parameters.AddOptionalEnum("aggressiveness", aggressiveness);
         parameters.AddOptional("triggerParams", smartIcebergTriggerParameterList is { Count: > 0 } ? smartIcebergTriggerParameterList : null);
 
-        // Broker Id
-        parameters.AddOptional("tag", OkxConstants.BrokerId);
-
         return SendOrderCommandAsync<OkxAlgoOrderResponse>("api/v5/trade/order-algo", parameters,
             new(null, clientOrderId), ct);
+    }
+
+    /// <summary>
+    /// Place a TWAP order with either a price variance ratio (0.0001 to 0.01 inclusive,
+    /// where 0.01 means 1%) or a nonnegative fixed price spread. The interval is in seconds.
+    /// </summary>
+    public Task<RestCallResult<OkxAlgoOrderResponse>> PlaceTwapOrderAsync(
+        string instrumentId, OkxTradeMode tradeMode, OkxTradeOrderSide orderSide,
+        decimal size, decimal sizeLimit, decimal priceLimit, long timeInterval,
+        decimal? priceVarianceRatio = null, decimal? priceSpread = null,
+        string? currency = null, OkxTradePositionSide? positionSide = null,
+        string? clientOrderId = null, string? tradeQuoteCurrency = null, CancellationToken ct = default)
+    {
+        OkxOrderInput.RequirePositive(size, nameof(size));
+        var parameters = CreatePlaceParameters(instrumentId, tradeMode, orderSide, OkxAlgoOrderType.TWAP,
+            size, currency, positionSide, clientOrderId, tradeQuoteCurrency);
+        AddTwapParameters(parameters, sizeLimit, priceLimit, timeInterval, priceVarianceRatio, priceSpread);
+        return SendOrderCommandAsync<OkxAlgoOrderResponse>("api/v5/trade/order-algo", parameters,
+            new(null, clientOrderId), ct);
+    }
+
+    private static ParameterCollection CreatePlaceParameters(string instrumentId, OkxTradeMode tradeMode,
+        OkxTradeOrderSide orderSide, OkxAlgoOrderType type, decimal? size, string? currency,
+        OkxTradePositionSide? positionSide, string? clientOrderId, string? tradeQuoteCurrency)
+    {
+        if (string.IsNullOrWhiteSpace(instrumentId))
+            throw new ArgumentException("Instrument ID is required.", nameof(instrumentId));
+        var parameters = new ParameterCollection { { "instId", instrumentId } };
+        parameters.AddEnum("tdMode", tradeMode);
+        parameters.AddEnum("side", orderSide);
+        parameters.AddEnum("ordType", type);
+        parameters.AddOptional("ccy", currency);
+        parameters.AddOptionalEnum("posSide", positionSide);
+        parameters.AddOptional("sz", size?.ToOkxString());
+        parameters.AddOptional("algoClOrdId", clientOrderId);
+        parameters.AddOptional("tradeQuoteCcy", tradeQuoteCurrency);
+        parameters.AddOptional("tag", OkxConstants.BrokerId);
+        return parameters;
     }
 
     /// <summary>
@@ -339,20 +381,25 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         // Advanced Chase Trigger Order
         IEnumerable<OkxAlgoAdvancedChaseAmendParameters>? advancedChaseParameters = null)
     {
-        if (algoOrderId is null && string.IsNullOrWhiteSpace(algoClientOrderId))
-            throw new ArgumentException("Either algo order ID or algo client order ID is required.", nameof(algoOrderId));
-        if (newSize.HasValue && newSize.Value <= 0)
-            throw new ArgumentOutOfRangeException(nameof(newSize), "New size must be greater than zero.");
+        if (string.IsNullOrWhiteSpace(instrumentId))
+            throw new ArgumentException("Instrument ID is required.", nameof(instrumentId));
+        OkxOrderInput.RequireTarget(algoOrderId, algoClientOrderId);
+        if (newSize.HasValue) OkxOrderInput.RequirePositive(newSize.Value, nameof(newSize));
 
         var attachedAlgoOrderList = attachedAlgoOrders?.ToList();
         var advancedChaseParameterList = advancedChaseParameters?.ToList();
         ValidateAdvancedChaseAmendParameters(attachedAlgoOrderList, advancedChaseParameterList);
+        if (newSize is null && newTakeProfitTriggerPriceType is null && newTakeProfitTriggerPrice is null
+            && newTakeProfitOrderPrice is null && newStopLossTriggerPriceType is null && newStopLossTriggerPrice is null
+            && newStopLossOrderPrice is null && newTriggerPriceType is null && newTriggerPrice is null && newOrderPrice is null
+            && attachedAlgoOrderList is not { Count: > 0 } && advancedChaseParameterList is not { Count: > 0 })
+            throw new ArgumentException("Supply at least one change to the algo order.");
 
         // Common
         var parameters = new ParameterCollection {
             {"instId", instrumentId },
         };
-        parameters.AddOptional("algoId", algoOrderId);
+        parameters.AddOptional("algoId", algoOrderId?.ToOkxString());
         parameters.AddOptional("algoClOrdId", algoClientOrderId);
         parameters.AddOptional("cxlOnFail", cancelOnFail);
         parameters.AddOptional("reqId", clientRequestId);
@@ -528,6 +575,24 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         return ProcessListRequestAsync<OkxAlgoOrder>(GetUri("api/v5/trade/orders-algo-history"), HttpMethod.Get, ct, signed: true, queryParameters: parameters);
     }
 
+    private static void AddTwapParameters(ParameterCollection parameters, decimal? sizeLimit, decimal? priceLimit,
+        long? timeInterval, decimal? priceVarianceRatio, decimal? priceSpread)
+    {
+        if (priceVarianceRatio.HasValue == priceSpread.HasValue)
+            throw new ArgumentException("Supply exactly one of priceVarianceRatio or priceSpread.");
+        if (priceVarianceRatio is < 0.0001m or > 0.01m)
+            throw new ArgumentOutOfRangeException(nameof(priceVarianceRatio), "TWAP price variance must be between 0.0001 and 0.01.");
+        if (priceSpread is < 0) throw new ArgumentOutOfRangeException(nameof(priceSpread));
+        if (sizeLimit is null or <= 0) throw new ArgumentOutOfRangeException(nameof(sizeLimit));
+        if (priceLimit is null or < 0) throw new ArgumentOutOfRangeException(nameof(priceLimit));
+        if (timeInterval is null or <= 0) throw new ArgumentOutOfRangeException(nameof(timeInterval));
+        parameters.AddOptional("pxVar", priceVarianceRatio?.ToOkxString());
+        parameters.AddOptional("pxSpread", priceSpread?.ToOkxString());
+        parameters.Add("szLimit", sizeLimit.Value.ToOkxString());
+        parameters.Add("pxLimit", priceLimit.Value.ToOkxString());
+        parameters.Add("timeInterval", timeInterval.Value.ToOkxString());
+    }
+
     private static void ValidateStandaloneChaseParameters(
         OkxAlgoOrderType algoOrderType,
         OkxAlgoChaseType? chaseType,
@@ -622,8 +687,11 @@ public class OkxAlgoRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
             return;
         if (!sizeLimit.HasValue)
             throw new ArgumentException("Size limit is required for smart iceberg orders.", nameof(sizeLimit));
+        OkxOrderInput.RequirePositive(sizeLimit.Value, nameof(sizeLimit));
         if (!limitOrderNumber.HasValue)
             throw new ArgumentException("Limit order number is required for smart iceberg orders.", nameof(limitOrderNumber));
+        if (limitOrderNumber <= 0)
+            throw new ArgumentOutOfRangeException(nameof(limitOrderNumber));
         if (!aggressiveness.HasValue || aggressiveness.Value.IsNotIn(
             OkxAlgoSmartIcebergAggressiveness.Radical,
             OkxAlgoSmartIcebergAggressiveness.Mid,

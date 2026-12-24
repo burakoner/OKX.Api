@@ -133,7 +133,7 @@ public class OkxTradeAttachedAlgoRestTests
         });
         var leg = new OkxTradeOrderAmendRequestAttachedAlgo { AttachedAlgoId = "111", NewStopLossTriggerPrice = "41000" };
 #pragma warning disable CS0618 // Required for REST.
-        var order = new OkxTradeOrderAmendRequest { InstrumentId = Instrument, OrderId = 11, AttachedAlgoOrders = Drain(leg) };
+        var order = new OkxTradeOrderAmendRequest { InstrumentId = Instrument, OrderId = 11, NewPrice = 42001, AttachedAlgoOrders = Drain(leg) };
 #pragma warning restore CS0618
         IEnumerable<OkxTradeOrderAmendRequest> Orders()
         {
@@ -166,7 +166,7 @@ public class OkxTradeAttachedAlgoRestTests
             yield return leg;
         }
 
-        Assert.True((await Trade(server).AmendOrderAsync(Instrument, 11, attachedAlgoOrders: Legs())).Success);
+        Assert.True((await Trade(server).AmendOrderAsync(Instrument, 11, newQuantity: 2, attachedAlgoOrders: Legs())).Success);
         var sent = SignedBody(server, "amend-order")["attachAlgoOrds"]!;
         Assert.Equal(new[] { "111", "222" }, sent.Select(row => (string?)row["attachAlgoId"]));
         Assert.Equal(new[] { "43000", "44000" }, sent.Select(row => (string?)row["newTpTriggerPx"]));

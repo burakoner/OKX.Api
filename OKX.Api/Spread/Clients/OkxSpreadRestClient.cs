@@ -44,6 +44,7 @@ public class OkxSpreadRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
         request = request with { };
         if (string.IsNullOrWhiteSpace(request.SpreadId))
             throw new ArgumentException("Spread ID is required.", nameof(request));
+        OkxOrderInput.RequirePositive(request.Size, nameof(request.Size));
 
         var parameters = new ParameterCollection {
             {"sprdId", request.SpreadId! },
@@ -68,6 +69,7 @@ public class OkxSpreadRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
     /// <returns></returns>
     public Task<RestCallResult<OkxSpreadOrderCancel>> CancelOrderAsync(long? orderId = null, string? clientOrderId = null, CancellationToken ct = default)
     {
+        OkxOrderInput.RequireTarget(orderId, clientOrderId);
         var parameters = new ParameterCollection();
         parameters.AddOptional("ordId", orderId?.ToOkxString());
         parameters.AddOptional("clOrdId", clientOrderId);
@@ -130,6 +132,11 @@ public class OkxSpreadRestClient(OkxRestApiClient root) : OkxBaseRestClient(root
         if (request is null)
             throw new ArgumentNullException(nameof(request));
         request = request with { };
+        OkxOrderInput.RequireTarget(request.OrderId, request.ClientOrderId);
+        if (request.NewQuantity.HasValue)
+            OkxOrderInput.RequirePositive(request.NewQuantity.Value, nameof(request.NewQuantity));
+        else if (!request.NewPrice.HasValue)
+            throw new ArgumentException("A spread amendment requires a new quantity or price.", nameof(request));
         var parameters = new ParameterCollection();
         parameters.AddOptional("ordId", request.OrderId?.ToOkxString());
         parameters.AddOptional("clOrdId", request.ClientOrderId);

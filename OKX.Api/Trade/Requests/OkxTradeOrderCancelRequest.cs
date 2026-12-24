@@ -34,10 +34,4 @@ public record OkxTradeOrderCancelRequest
     /// </summary>
     [JsonProperty("clOrdId", NullValueHandling = NullValueHandling.Ignore)]
     public string? ClientOrderId { get; set; }
-
-    internal static void ValidateTarget(long? orderId, string? clientOrderId)
-    {
-        if (!orderId.HasValue && string.IsNullOrWhiteSpace(clientOrderId))
-            throw new ArgumentException("Supply an order ID or client order ID.");
-    }
 }

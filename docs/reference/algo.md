@@ -17,7 +17,8 @@ var place = await api.Algo.PlaceOrderAsync(
     "BTC-USDT",
     OkxTradeMode.Isolated,
     OkxTradeOrderSide.Sell,
-    OkxAlgoOrderType.Conditional);
+    OkxAlgoOrderType.Conditional,
+    size: 0.001m, slTriggerPrice: 40000m, slOrderPrice: -1m);
 
 var order = await api.Algo.GetOrderAsync(algoOrderId: 1000001);
 var open = await api.Algo.GetOpenOrdersAsync(OkxAlgoOrderType.OCO);
@@ -92,7 +93,23 @@ var stops = await api.Algo.GetOpenOrdersAsync(
 
 No other order-type combination is valid. History requires either `algoOrderState` (`Effective`, `Canceled`, or `Failed`) or `algoId`. Both query endpoints accept only SPOT, MARGIN, SWAP, and FUTURES instrument filters.
 
+## TWAP inputs
+
+For [TWAP placement](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-place-algo-order), supply exactly one of `priceVarianceRatio` (a fraction from 0.0001 through 0.01) or `priceSpread` (a fixed price difference, zero or greater). The price limit may be zero. Size, average size and interval in seconds must be positive. Numeric fields are sent as decimal strings.
+
+```csharp
+// Example only. 0.001 means 0.1%, sent as "pxVar": "0.001".
+var twap = await api.Algo.PlaceTwapOrderAsync(
+    "BTC-USDT-SWAP", OkxTradeMode.Cross, OkxTradeOrderSide.Buy,
+    size: 10m, sizeLimit: 1m, priceLimit: 40000m, timeInterval: 10,
+    priceVarianceRatio: 0.001m, positionSide: OkxTradePositionSide.Net);
+```
+
+**Migration:** The existing `PlaceOrderAsync` signature is unchanged. TWAP callers using `priceSpread` can keep it, with or without the legacy `OkxPriceVariance.Spread` selector. `OkxPriceVariance.Variance` has no numeric value for the wire ratio and now throws locally. Use the method above with an explicit ratio; the wrapper does not infer one.
+
 ## Place and amend acknowledgements
+
+Supply a positive size or, for eligible conditional/OCO full-close market TP/SL orders, `closeFraction: 1m` without size. Explicit net position side requires `reduceOnly: true` for full close. OKX checks product and account eligibility. Amend needs an instrument, a positive exchange ID or nonblank client ID, and a change. `algoId` is sent as a string. `newSize` must be positive when provided; zero TP/SL deletion and market price `-1` are not sizes.
 
 [Place](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-place-algo-order) and [Amend](https://www.okx.com/docs-v5/en/#order-book-trading-algo-trading-post-amend-algo-order) require zero `code`, exactly one row with zero `sCode` and a nonblank, nonzero string `algoId`. Placement preserves the exchange ID as text even outside the Int64 range. The expected client field is `algoClOrdId`, not deprecated `clOrdId`. Amend gives `algoId` priority over `algoClOrdId` and checks `reqId` independently when supplied.
 
@@ -115,6 +132,7 @@ Check both the call and every returned row:
 ## Method Catalog
 
 - `PlaceOrderAsync`
+- [PlaceTwapOrderAsync](#twap-inputs)
 - `CancelOrderAsync`
 - `CancelOrdersAsync`
 - `AmendOrderAsync`

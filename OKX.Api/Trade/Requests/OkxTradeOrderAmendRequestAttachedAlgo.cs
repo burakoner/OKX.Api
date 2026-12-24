@@ -115,6 +115,14 @@ public record OkxTradeOrderAmendRequestAttachedAlgo
     [JsonProperty("sz", NullValueHandling = NullValueHandling.Ignore)]
     public string? NewSize { get; set; }
 
+    internal static OkxTradeOrderAmendRequestAttachedAlgo Capture(OkxTradeOrderAmendRequestAttachedAlgo leg)
+    {
+        if (leg is null) throw new ArgumentException("Attached orders cannot contain null entries.", nameof(leg));
+        var copy = leg with { };
+        OkxOrderInput.ValidateQuantity(copy.NewSize, nameof(NewSize));
+        return copy;
+    }
+
     /// <summary>
     /// Whether to enable Cost-price SL. Only applicable to SL order of split TPs. Whether slTriggerPx will move to avgPx when the first TP order is triggered
     /// 0: disable, the default value

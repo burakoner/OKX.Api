@@ -111,6 +111,9 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         OkxTradeOrderPlaceRequest.ValidateRpiFields(orderType, isElpTakerAccess);
         OkxTradeOrderPlaceRequest.ValidateSlippagePercentage(slippagePercentage, nameof(slippagePercentage));
         OkxTradeOrderPlaceRequest.ValidateMutuallyExclusivePrices(price, priceUsd, priceVolatility);
+        if (string.IsNullOrWhiteSpace(instrumentId))
+            throw new ArgumentException("Instrument ID is required.", nameof(instrumentId));
+        OkxOrderInput.RequirePositive(size, nameof(size));
 
         var parameters = new ParameterCollection();
         parameters.AddParameter("instId", instrumentId);
@@ -168,7 +171,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         var parameters = new ParameterCollection();
         parameters.SetBody((Func<object>)(() =>
         {
-            payload.AttachedAlgoOrders = payload.AttachedAlgoOrders?.Select(leg => leg with { }).ToArray();
+            payload.AttachedAlgoOrders = payload.AttachedAlgoOrders?.Select(OkxTradeOrderPlaceRequestAttachedAlgo.Capture).ToArray();
             return payload;
         }));
 
@@ -191,7 +194,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 
         if (ct.IsCancellationRequested) return CancelledBatch<OkxTradeOrderPlaceResponse>(ct);
 
-        var attachments = new OkxNestedBodyArrays<OkxTradeOrderPlaceRequestAttachedAlgo>(leg => leg with { });
+        var attachments = new OkxNestedBodyArrays<OkxTradeOrderPlaceRequestAttachedAlgo>(OkxTradeOrderPlaceRequestAttachedAlgo.Capture);
         var payload = OkxTradeBatch.Capture(orders, order =>
         {
             if (order is null)
@@ -223,7 +226,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
     public Task<RestCallResult<OkxTradeOrderCancel>> CancelOrderAsync(string instrumentId, long? orderId = null, string? clientOrderId = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(instrumentId)) throw new ArgumentException("Instrument ID is required.", nameof(instrumentId));
-        OkxTradeOrderCancelRequest.ValidateTarget(orderId, clientOrderId);
+        OkxOrderInput.RequireTarget(orderId, clientOrderId);
         var parameters = new ParameterCollection {
             {"instId", instrumentId },
         };
@@ -248,7 +251,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
             if (order is null || string.IsNullOrWhiteSpace(order.InstrumentId))
                 throw new ArgumentException("Each cancellation requires an instrument ID.", nameof(orders));
 #pragma warning restore CS0618
-            OkxTradeOrderCancelRequest.ValidateTarget(order.OrderId, order.ClientOrderId);
+            OkxOrderInput.RequireTarget(order.OrderId, order.ClientOrderId);
             return order with { InstrumentIdCode = null };
         }).ToList();
         if (payload.Count is < 1 or > 20)
@@ -300,7 +303,11 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         bool? rpiTakerAccess = null,
         bool? rpiPriceRound = null)
     {
-        OkxTradeOrderAmendRequest.ValidatePrices(newPrice, newPriceUsd, newPriceVolatility);
+        if (string.IsNullOrWhiteSpace(instrumentId))
+            throw new ArgumentException("Instrument ID is required.", nameof(instrumentId));
+        OkxOrderInput.RequireTarget(orderId, clientOrderId);
+        if (newQuantity.HasValue) OkxOrderInput.RequirePositive(newQuantity.Value, nameof(newQuantity));
+        OkxTradeOrderAmendRequest.ValidateChange(newQuantity.HasValue, newPrice, newPriceUsd, newPriceVolatility);
 
         var parameters = new ParameterCollection
         {
@@ -338,11 +345,15 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 
         if (ct.IsCancellationRequested) return CancelledBatch<OkxTradeOrderAmend>(ct);
 
-        var attachments = new OkxNestedBodyArrays<OkxTradeOrderAmendRequestAttachedAlgo>(leg => leg with { });
+        var attachments = new OkxNestedBodyArrays<OkxTradeOrderAmendRequestAttachedAlgo>(OkxTradeOrderAmendRequestAttachedAlgo.Capture);
         var payload = OkxTradeBatch.Capture(orders, order =>
         {
             if (order is null)
                 throw new ArgumentException("Amend orders cannot contain null entries.", nameof(orders));
+#pragma warning disable CS0618 // instId is required on REST, deprecated on WS.
+            if (string.IsNullOrWhiteSpace(order.InstrumentId))
+                throw new ArgumentException("Each amendment requires an instrument ID.", nameof(orders));
+#pragma warning restore CS0618
             order.Validate();
             return order with
             {
@@ -365,10 +376,10 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
 
     // ApiSharp resolves Func<object> after rate limiting and before its repeated serialization passes.
     private static Func<object>? PrepareAttachments(IEnumerable<OkxTradeOrderPlaceRequestAttachedAlgo>? source)
-        => source == null ? null : () => source.Select(leg => leg with { }).ToArray();
+        => source == null ? null : () => source.Select(OkxTradeOrderPlaceRequestAttachedAlgo.Capture).ToArray();
 
     private static Func<object>? PrepareAttachments(IEnumerable<OkxTradeOrderAmendRequestAttachedAlgo>? source)
-        => source == null ? null : () => source.Select(leg => leg with { }).ToArray();
+        => source == null ? null : () => source.Select(OkxTradeOrderAmendRequestAttachedAlgo.Capture).ToArray();
 
     // Batch legs are read before throttling. Preserve the existing cancellation result
     // (or cancelled task with the opt-in Trade guard) without draining a one-shot input.
@@ -1143,6 +1154,7 @@ public class OkxTradeRestClient(OkxRestApiClient root) : OkxBaseRestClient(root)
         if (!request.OrderType.HasValue) throw new ArgumentException("OrderType is required.", nameof(request));
         OkxTradeOrderPlaceRequest.ValidateRpiFields(request.OrderType.Value, null);
         if (!request.Size.HasValue) throw new ArgumentException("Size is required.", nameof(request));
+        OkxOrderInput.RequirePositive(request.Size.Value, nameof(request.Size));
         var instrumentId = request.InstrumentId!;
 
         var parameters = new ParameterCollection {

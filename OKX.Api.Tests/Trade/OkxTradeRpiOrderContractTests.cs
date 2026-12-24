@@ -264,12 +264,20 @@ public class OkxTradeRpiOrderContractTests
         await Assert.ThrowsAsync<ArgumentException>(() => restClient.Trade.PlaceOrdersAsync(
             Enumerable.Range(0, 21).Select(_ => CreatePlaceRequest(0.01m))));
         await Assert.ThrowsAsync<ArgumentException>(() => restClient.Trade.AmendOrdersAsync([]));
-        await Assert.ThrowsAsync<ArgumentException>(() => restClient.Trade.AmendOrdersAsync(
-            Enumerable.Range(0, 21).Select(_ => new OkxTradeOrderAmendRequest())));
+#pragma warning disable CS0618 // REST requires instId.
+        var amendments = Enumerable.Range(1, 21).Select(id => new OkxTradeOrderAmendRequest
+        {
+            InstrumentId = "BTC-USDT", InstrumentIdCode = 101, OrderId = id, NewPrice = 100
+        }).ToArray();
+#pragma warning restore CS0618
+        var restError = await Assert.ThrowsAsync<ArgumentException>(() => restClient.Trade.AmendOrdersAsync(amendments));
+        Assert.Contains("20", restError.Message);
 
         using var socketClient = new OkxWebSocketApiClient();
         await Assert.ThrowsAsync<ArgumentException>(() => socketClient.Trade.PlaceOrdersAsync([]));
         await Assert.ThrowsAsync<ArgumentException>(() => socketClient.Trade.AmendOrdersAsync([]));
+        var socketError = await Assert.ThrowsAsync<ArgumentException>(() => socketClient.Trade.AmendOrdersAsync(amendments));
+        Assert.Contains("20", socketError.Message);
 
         Assert.Empty(server.Requests);
     }

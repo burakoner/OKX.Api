@@ -127,6 +127,7 @@ public class OkxTradeSocketClient(OkxWebSocketApiClient root)
     public async Task<CallResult<OkxTradeOrderPlaceResponse>> PlaceOrderAsync(OkxTradeOrderPlaceRequest request, long? expiryTimestamp)
     {
         var socketRequest = CreateSocketPlaceOrderRequest(request);
+        socketRequest.AttachedAlgoOrders = socketRequest.AttachedAlgoOrders?.Select(OkxTradeOrderPlaceRequestAttachedAlgo.Capture).ToArray();
         var req = CreateTradeRequest(_.RequestId().ToString(), OkxSocketOperation.Order, new[] { socketRequest }, expiryTimestamp);
         return await SendTradeQueryAsync<OkxTradeOrderPlaceResponse>(req,
             [PlaceRateLimitOrder(socketRequest)], OkxTradeRateLimitOperation.Place, false).ConfigureAwait(false);
@@ -198,6 +199,7 @@ public class OkxTradeSocketClient(OkxWebSocketApiClient root)
     public async Task<CallResult<OkxTradeOrderAmend>> AmendOrderAsync(OkxTradeOrderAmendRequest request, long? expiryTimestamp)
     {
         var socketRequest = CreateSocketAmendOrderRequest(request);
+        socketRequest.AttachedAlgoOrders = socketRequest.AttachedAlgoOrders?.Select(OkxTradeOrderAmendRequestAttachedAlgo.Capture).ToArray();
         var req = CreateTradeRequest(_.RequestId().ToString(), OkxSocketOperation.AmendOrder, new[] { socketRequest }, expiryTimestamp);
         return await SendTradeQueryAsync<OkxTradeOrderAmend>(req,
             [new OkxTradeRateLimitOrder(null, socketRequest.InstrumentIdCode)], OkxTradeRateLimitOperation.Amend, false).ConfigureAwait(false);
@@ -281,7 +283,7 @@ public class OkxTradeSocketClient(OkxWebSocketApiClient root)
         if (requests is null)
             throw new ArgumentNullException(nameof(requests));
 
-        var attachments = new OkxNestedBodyArrays<OkxTradeOrderPlaceRequestAttachedAlgo>(leg => leg with { });
+        var attachments = new OkxNestedBodyArrays<OkxTradeOrderPlaceRequestAttachedAlgo>(OkxTradeOrderPlaceRequestAttachedAlgo.Capture);
         return OkxTradeBatch.Capture(requests, request =>
         {
             var order = CreateSocketPlaceOrderRequest(request);
@@ -313,7 +315,7 @@ public class OkxTradeSocketClient(OkxWebSocketApiClient root)
         if (requests is null)
             throw new ArgumentNullException(nameof(requests));
 
-        var attachments = new OkxNestedBodyArrays<OkxTradeOrderAmendRequestAttachedAlgo>(leg => leg with { });
+        var attachments = new OkxNestedBodyArrays<OkxTradeOrderAmendRequestAttachedAlgo>(OkxTradeOrderAmendRequestAttachedAlgo.Capture);
         return OkxTradeBatch.Capture(requests, request =>
         {
             var order = CreateSocketAmendOrderRequest(request);
@@ -330,7 +332,7 @@ public class OkxTradeSocketClient(OkxWebSocketApiClient root)
         if (request.InstrumentIdCode is null)
             throw new ArgumentException("OKX deprecated instId for WebSocket cancel order channels on 2026-04-07. Set InstrumentIdCode and map it via GetInstrumentsAsync before sending the request.", nameof(request));
 
-        OkxTradeOrderCancelRequest.ValidateTarget(request.OrderId, request.ClientOrderId);
+        OkxOrderInput.RequireTarget(request.OrderId, request.ClientOrderId);
 #pragma warning disable CS0618
         return request with
         {

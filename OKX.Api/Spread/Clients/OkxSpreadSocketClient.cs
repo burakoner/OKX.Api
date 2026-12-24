@@ -75,7 +75,12 @@ public class OkxSpreadSocketClient(OkxWebSocketApiClient root)
     public async Task<CallResult<OkxSpreadOrderAmend>> AmendOrderAsync(OkxSpreadOrderAmendRequest request)
     {
         if (request is null) throw new ArgumentNullException(nameof(request));
-        var req = new OkxSocketRequest<OkxSpreadOrderAmendRequest>(_.RequestId().ToString(), OkxSocketOperation.SpreadAmendOrder, [request with { }]);
+        var order = request with { };
+        OkxOrderInput.RequireTarget(order.OrderId, order.ClientOrderId);
+        OkxOrderInput.ValidateQuantity(order.NewQuantity, nameof(request.NewQuantity));
+        if (order.NewPrice is null ? order.NewQuantity is null : string.IsNullOrWhiteSpace(order.NewPrice))
+            throw new ArgumentException("A spread amendment requires a new quantity or price. Omit unused fields.", nameof(request));
+        var req = new OkxSocketRequest<OkxSpreadOrderAmendRequest>(_.RequestId().ToString(), OkxSocketOperation.SpreadAmendOrder, [order]);
         return await _.RootQueryAsync<OkxSpreadOrderAmend>(OkxSocketEndpoint.Business, req, true).ConfigureAwait(false);
     }
 
@@ -87,7 +92,9 @@ public class OkxSpreadSocketClient(OkxWebSocketApiClient root)
     public async Task<CallResult<OkxSpreadOrderCancel>> CancelOrderAsync(OkxSpreadOrderCancelRequest request)
     {
         if (request is null) throw new ArgumentNullException(nameof(request));
-        var req = new OkxSocketRequest<OkxSpreadOrderCancelRequest>(_.RequestId().ToString(), OkxSocketOperation.SpreadCancelOrder, [request with { }]);
+        var order = request with { };
+        OkxOrderInput.RequireTarget(order.OrderId, order.ClientOrderId);
+        var req = new OkxSocketRequest<OkxSpreadOrderCancelRequest>(_.RequestId().ToString(), OkxSocketOperation.SpreadCancelOrder, [order]);
         return await _.RootQueryAsync<OkxSpreadOrderCancel>(OkxSocketEndpoint.Business, req, true).ConfigureAwait(false);
     }
 
@@ -306,6 +313,7 @@ public class OkxSpreadSocketClient(OkxWebSocketApiClient root)
 
         if (string.IsNullOrWhiteSpace(request.SpreadId))
             throw new ArgumentException("SpreadId is required for spread websocket place-order requests.", nameof(request));
+        OkxOrderInput.RequirePositive(request.Quantity, nameof(request.Quantity));
 
         return request with
         {

@@ -324,9 +324,13 @@ internal static class Program
     {
         var api = CreatePrivateRestClient();
 
-        _ = await api.Algo.PlaceOrderAsync(ExampleInstrumentId, OkxTradeMode.Cash, OkxTradeOrderSide.Buy, OkxAlgoOrderType.Conditional);
+        // Independent examples, not a sequence to execute against an account.
+        _ = await api.Algo.PlaceOrderAsync(ExampleInstrumentId, OkxTradeMode.Cash, OkxTradeOrderSide.Sell,
+            OkxAlgoOrderType.Conditional, size: 0.001m, slTriggerPrice: 40000m, slOrderPrice: -1m);
+        _ = await api.Algo.PlaceTwapOrderAsync(ExampleInstrumentId, OkxTradeMode.Cash, OkxTradeOrderSide.Buy,
+            size: 0.01m, sizeLimit: 0.001m, priceLimit: 40000m, timeInterval: 10, priceVarianceRatio: 0.001m);
+        _ = await api.Algo.AmendOrderAsync(ExampleInstrumentId, algoOrderId: ExampleAlgoOrderId, newSize: 0.002m);
         _ = await api.Algo.CancelOrderAsync(ExampleAlgoOrderId, ExampleInstrumentId);
-        _ = await api.Algo.AmendOrderAsync(ExampleInstrumentId, algoOrderId: ExampleAlgoOrderId);
         _ = await api.Algo.GetOrderAsync(algoOrderId: ExampleAlgoOrderId);
         _ = await api.Algo.GetOpenOrdersAsync(OkxAlgoOrderType.Conditional);
         _ = await api.Algo.GetOrderHistoryAsync(OkxAlgoOrderType.Conditional, OkxAlgoOrderState.Canceled);

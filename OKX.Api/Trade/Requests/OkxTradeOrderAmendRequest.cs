@@ -118,13 +118,19 @@ public record OkxTradeOrderAmendRequest
     public IEnumerable<OkxTradeOrderAmendRequestAttachedAlgo>? AttachedAlgoOrders { get; set; }
 
     internal void Validate()
-        => ValidatePrices(NewPrice, NewPriceUsd, NewPriceVolatility);
+    {
+        OkxOrderInput.RequireTarget(OrderId, ClientOrderId);
+        OkxOrderInput.ValidateQuantity(NewQuantity, nameof(NewQuantity));
+        ValidateChange(NewQuantity != null, NewPrice, NewPriceUsd, NewPriceVolatility);
+    }
 
-    internal static void ValidatePrices(decimal? newPrice, decimal? newPriceUsd, decimal? newPriceVolatility)
+    internal static void ValidateChange(bool hasQuantity, decimal? newPrice, decimal? newPriceUsd, decimal? newPriceVolatility)
     {
         var priceCount = (newPrice.HasValue ? 1 : 0)
             + (newPriceUsd.HasValue ? 1 : 0)
             + (newPriceVolatility.HasValue ? 1 : 0);
+        if (!hasQuantity && priceCount == 0)
+            throw new ArgumentException("An amendment requires a new total quantity or a new price.");
         if (priceCount > 1)
             throw new ArgumentException("Only one of NewPrice, NewPriceUsd, or NewPriceVolatility can be provided.", nameof(NewPrice));
     }

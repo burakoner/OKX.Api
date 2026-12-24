@@ -26,11 +26,11 @@ var openOrders = await api.Trade.GetOpenOrdersAsync();
 var tradeHistory = await api.Trade.GetTradesHistoryAsync(OkxInstrumentType.Spot);
 ```
 
-Example operational calls:
+Independent examples for existing orders and positions:
 
 ```csharp
-await api.Trade.CancelOrderAsync("BTC-USDT", clientOrderId: "my-order-1");
-await api.Trade.AmendOrderAsync("BTC-USDT", clientOrderId: "my-order-1");
+await api.Trade.AmendOrderAsync("BTC-USDT", clientOrderId: "order1", newQuantity: 0.02m);
+await api.Trade.CancelOrderAsync("BTC-USDT", clientOrderId: "order2");
 await api.Trade.ClosePositionAsync("BTC-USDT-SWAP", OkxAccountMarginMode.Cross);
 await api.Trade.CancelAllAfterAsync(30);
 ```
@@ -160,6 +160,14 @@ var precheck = await api.Trade.OrderPrecheckAsync(new OkxTradeOrderPrecheckReque
     Price = 50000m
 });
 ```
+
+### Order input checks
+
+For [Place and Amend](#order-acknowledgements-and-partial-failure), the same input checks apply to single orders and each batch row. REST requires `instId`; WebSocket requires `instIdCode`. Amend and Cancel need a positive exchange ID or a nonblank client ID. Omit unused identifiers with `null`; sending both gives the exchange ID priority.
+
+Place and [precheck](https://www.okx.com/docs-v5/en/#order-book-trading-trade-post-order-precheck) require a positive size. Amend requires a new **total** quantity greater than zero, a price, or both. For options, `newPxUsd` and `newPxVol` are alternative price fields. An attachment, `reqId` or `cxlOnFail` alone no longer qualifies. The client never fills in a missing quantity or price.
+
+String quantities use digits and an optional decimal point with digits on both sides, e.g. `"0.001"`. They are checked without conversion or rounding. This also applies to explicit split TP sizes. A local validation error stops the entire request. Main order fields are checked before the optional Trade rate guard. Single REST attachments are still read after that guard; WS single orders now capture their legs before it.
 
 ### Batch order inputs
 

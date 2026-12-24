@@ -127,6 +127,9 @@ public class OkxTradeRateLimiterClientTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => socket.Trade.PlaceOrderAsync(Place() with { InstrumentIdCode = 999 }));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rest.Trade.PlaceOrderAsync(Place(), new CancellationToken(true)));
         await Assert.ThrowsAsync<ArgumentException>(() => socket.Trade.AmendOrderAsync(Amend() with { NewPriceUsd = 1 }));
+        await Assert.ThrowsAsync<ArgumentException>(() => socket.Trade.AmendOrderAsync(Amend() with { OrderId = null }));
+        await Assert.ThrowsAsync<ArgumentException>(() => rest.Trade.AmendOrdersAsync([Amend(), Amend() with { NewQuantity = "0" }]));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => rest.Trade.PlaceOrderAsync(Place() with { Size = 0 }));
         Assert.Empty(server.Requests);
         Assert.Empty(socket.Commands);
         Assert.True((await socket.Trade.PlaceOrderAsync(Place())).Success);

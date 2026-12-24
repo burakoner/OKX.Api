@@ -200,6 +200,9 @@ public record OkxTradeOrderPlaceRequest
 #pragma warning restore CS0618
         ValidateSlippagePercentage(SlippagePercentage, nameof(SlippagePercentage));
         ValidateMutuallyExclusivePrices(Price, PriceUsd, PriceVolatility);
+        if (!Size.HasValue)
+            throw new ArgumentException("Size is required for order placement.", nameof(Size));
+        OkxOrderInput.RequirePositive(Size.Value, nameof(Size));
     }
 
     internal static void ValidateRpiFields(OkxTradeOrderType orderType, bool? isElpTakerAccess)
@@ -218,8 +221,6 @@ public record OkxTradeOrderPlaceRequest
 
         if (string.IsNullOrWhiteSpace(InstrumentId))
             throw new ArgumentException("InstrumentId is required for REST order placement.", nameof(InstrumentId));
-        if (!Size.HasValue)
-            throw new ArgumentException("Size is required for REST order placement.", nameof(Size));
         if (!allowSpeedBump && SpeedBump.HasValue)
             throw new ArgumentException("SpeedBump was removed from the single REST Place order endpoint on 2026-07-24 and is ignored by OKX.", nameof(SpeedBump));
     }

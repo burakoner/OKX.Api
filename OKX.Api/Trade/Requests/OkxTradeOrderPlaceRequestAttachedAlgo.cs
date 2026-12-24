@@ -123,6 +123,14 @@ public record OkxTradeOrderPlaceRequestAttachedAlgo
     [JsonConverter(typeof(DecimalAsStringNullableConverter))]
     public decimal? Size { get; set; }
 
+    internal static OkxTradeOrderPlaceRequestAttachedAlgo Capture(OkxTradeOrderPlaceRequestAttachedAlgo leg)
+    {
+        if (leg is null) throw new ArgumentException("Attached orders cannot contain null entries.", nameof(leg));
+        var copy = leg with { };
+        if (copy.Size.HasValue) OkxOrderInput.RequirePositive(copy.Size.Value, nameof(Size));
+        return copy;
+    }
+
     /// <summary>
     /// Whether to enable Cost-price SL. Only applicable to SL order of split TPs. Whether slTriggerPx will move to avgPx when the first TP order is triggered
     /// 0: disable, the default value

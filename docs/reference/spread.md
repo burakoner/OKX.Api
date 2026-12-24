@@ -15,6 +15,8 @@ It is a mixed section:
 
 ## Single-order acknowledgements
 
+Place requires a positive size. Amend and Cancel require a positive order ID or nonblank client ID. Omit unused fields. Amend needs a new total quantity or price. WS quantities use plain positive decimal strings, e.g. `"0.05"`. A spread price can be negative; quantity checks do not apply to prices. These are local checks on both transports, not tick-size or minimum-notional checks.
+
 REST [Place](https://www.okx.com/docs-v5/en/#spread-trading-rest-api-place-order), [Amend](https://www.okx.com/docs-v5/en/#spread-trading-rest-api-amend-order) and [Cancel](https://www.okx.com/docs-v5/en/#spread-trading-rest-api-cancel-order) and their WebSocket counterparts ([Place](https://www.okx.com/docs-v5/en/#spread-trading-websocket-trade-api-ws-place-order), [Amend](https://www.okx.com/docs-v5/en/#spread-trading-websocket-trade-api-ws-amend-order), [Cancel](https://www.okx.com/docs-v5/en/#spread-trading-websocket-trade-api-ws-cancel-order)) require zero `code`, one row, zero `sCode` and a positive `ordId` string representable as `long`. WS also matches the message ID and operation. WS placement now sends `px` and `sz` as strings; amendments send `ordId` as a string.
 
 The reply must match the submitted `ordId`, otherwise the supplied `clOrdId`, and any amendment `reqId`. The WS Place example shows a blank client ID despite sending one; the field description promises an echo. A missing required echo is **unconfirmed**, not permission to repeat the order.
@@ -94,12 +96,12 @@ await api.Spread.PlaceOrderAsync(new OkxSpreadRestOrderPlaceRequest
     Type = OkxSpreadOrderType.LimitOrder,
     Size = 1m,
     Price = 10m,
-    ClientOrderId = "spread-order-1"
+    ClientOrderId = "spreadOrder1"
 });
 
 await api.Spread.AmendOrderAsync(new OkxSpreadRestOrderAmendRequest
 {
-    ClientOrderId = "spread-order-1",
+    ClientOrderId = "spreadOrder1",
     NewPrice = 11m
 });
 
