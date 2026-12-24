@@ -62,7 +62,7 @@ public class OkxRecurringBuyClientBehaviorTests
     public async Task PauseAndRestartAsync_SendExpectedBody()
     {
         using var pauseServer = CreateServer("/api/v5/tradingBot/recurring/pause");
-        using var restartServer = CreateServer("/api/v5/tradingBot/recurring/restart");
+        using var restartServer = CreateServer("/api/v5/tradingBot/recurring/restart", "456");
         var pauseClient = CreateClient(pauseServer);
         var restartClient = CreateClient(restartServer);
 
@@ -78,7 +78,7 @@ public class OkxRecurringBuyClientBehaviorTests
     [Fact]
     public async Task AmendPriceRangeAsync_SendsBlankBounds()
     {
-        using var server = CreateServer("/api/v5/tradingBot/recurring/amend-price-range");
+        using var server = CreateServer("/api/v5/tradingBot/recurring/amend-price-range", "789");
         var client = CreateClient(server);
 
         var result = await client.RecurringBuy.AmendPriceRangeAsync(
@@ -110,10 +110,10 @@ public class OkxRecurringBuyClientBehaviorTests
     private static JObject ParseBody(LocalOkxRestServer server)
         => JObject.Parse(Assert.Single(server.Requests).Body);
 
-    private static LocalOkxRestServer CreateServer(string path)
+    private static LocalOkxRestServer CreateServer(string path, string algoId = "123")
         => new(new Dictionary<string, string>
         {
-            [$"POST {path}"] = "{\"code\":\"0\",\"msg\":\"\",\"data\":[{\"algoId\":\"123\",\"sCode\":\"0\",\"sMsg\":\"\"}]}",
+            [$"POST {path}"] = $$"""{"code":"0","msg":"","data":[{"algoId":"{{algoId}}","sCode":"0","sMsg":""}]}""",
         });
 
     private static OkxRestApiClient CreateClient(LocalOkxRestServer server)

@@ -268,6 +268,32 @@ public class RestCollectionBodyTests
     }
 
     [Fact]
+    public async Task RecurringBuy_SignsBothOneShotCollectionsAndImmediateTrigger()
+    {
+        using var server = new LocalOkxRestServer(new());
+        await Client(server).RecurringBuy.PlaceOrderAsync(new OkxRecurringBuyPlaceOrderRequest
+        {
+            StrategyName = "test",
+            RecurringList = Once(new OkxRecurringBuyItem { Currency = "BTC", Ratio = "1", MaximumPrice = "" }),
+            Amount = 10, InvestmentCurrency = "USDC", TradeQuoteCurrency = "USDC", TradeMode = OkxTradeMode.Cross,
+            Period = OkxRecurringBuyPeriod.Hourly, RecurringHour = 8, RecurringTime = 23, TimeZone = "-12",
+            SourceCodes = Once("2", "1", "3"), RecurringTimeType = OkxRecurringBuyTimeType.Immediate
+        });
+        var body = SignedBody(server, "tradingBot/recurring/order-algo");
+        Assert.Equal(new[] { "2", "1", "3" }, body["source"]!.Values<string>());
+        Assert.All(body["source"]!, item => Assert.Equal(JTokenType.String, item.Type));
+        Assert.Equal("2", (string?)body["recurringTimeType"]);
+        Assert.Equal("8", (string?)body["recurringHour"]);
+        Assert.Equal("23", (string?)body["recurringTime"]);
+        Assert.Equal("-12", (string?)body["timeZone"]);
+        Assert.Equal("USDC", (string?)body["tradeQuoteCcy"]);
+        var currency = Assert.Single(body["recurringList"]!);
+        Assert.Equal("BTC", (string?)currency["ccy"]);
+        Assert.Equal("", (string?)currency["maxPx"]);
+        Assert.Null(currency["minPx"]);
+    }
+
+    [Fact]
     public async Task RecurringBuy_FreezesEachReusedItemIncludingPriceLimits()
     {
         static IEnumerable<OkxRecurringBuyItem> Items()

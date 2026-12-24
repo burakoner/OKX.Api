@@ -18,7 +18,7 @@ internal static class Program
     private const string ExampleProductId = "REPLACE-WITH-PRODUCT-ID";
     private const string ExampleSignalDescription = "Signal bot example channel";
     private const string ExampleSignalName = "OKX.Api Signal Example";
-    private const string ExampleTimeZone = "UTC";
+    private const string ExampleTimeZone = "0";
     private const string ExampleCurrency = "BTC";
     private const string ExampleQuoteCurrency = "USDT";
 
@@ -442,22 +442,33 @@ internal static class Program
     {
         var api = CreatePrivateRestClient();
 
-        _ = await api.RecurringBuy.PlaceOrderAsync(
-            "Monthly BTC accumulation",
-            [],
-            OkxRecurringBuyPeriod.Monthly,
-            recurringDay: 1,
-            recurringHour: null,
-            recurringTime: 1,
-            timeZone: ExampleTimeZone,
-            amount: 100m,
-            investmentCurrency: ExampleQuoteCurrency,
-            tradeMode: OkxTradeMode.Cash);
+        // Independent examples. Review the funding sources and schedule before placing an order.
+        _ = await api.RecurringBuy.PlaceOrderAsync(new OkxRecurringBuyPlaceOrderRequest
+        {
+            StrategyName = "Monthly BTC accumulation",
+            RecurringList = [new() { Currency = ExampleCurrency, Ratio = "1" }],
+            Period = OkxRecurringBuyPeriod.Monthly,
+            RecurringDay = 1,
+            RecurringTime = 1,
+            TimeZone = ExampleTimeZone,
+            Amount = 100m,
+            InvestmentCurrency = ExampleQuoteCurrency,
+            TradeMode = OkxTradeMode.Cash,
+            SourceCodes = ["1"],
+            RecurringTimeType = OkxRecurringBuyTimeType.Custom
+        });
 
         _ = await api.RecurringBuy.AmendOrderAsync(ExampleAlgoOrderId, "Monthly BTC accumulation");
-        _ = await api.RecurringBuy.StopOrderAsync(ExampleAlgoOrderId);
+        _ = await api.RecurringBuy.AmendRecurringTimeAsync(ExampleAlgoOrderId, OkxRecurringBuyTimeType.Custom,
+            OkxRecurringBuyPeriod.Weekly, ExampleTimeZone, recurringDay: 1, recurringTime: 8);
+        _ = await api.RecurringBuy.AmendRecurringAmountAsync(ExampleAlgoOrderId, 75m);
+        _ = await api.RecurringBuy.AddInvestmentAsync(ExampleAlgoOrderId, 20m);
+        _ = await api.RecurringBuy.AmendPriceRangeAsync(ExampleAlgoOrderId,
+            [new() { Currency = ExampleCurrency, MinimumPrice = "", MaximumPrice = "90000" }]);
         _ = await api.RecurringBuy.PauseAsync(ExampleAlgoOrderId);
         _ = await api.RecurringBuy.RestartAsync(ExampleAlgoOrderId);
+        _ = await api.RecurringBuy.StopOrderAsync(ExampleAlgoOrderId);
+        // For multiple strategies use StopOrdersAsync(ids) instead. Inspect Data even on failure.
         _ = await api.RecurringBuy.GetOpenOrdersAsync();
         _ = await api.RecurringBuy.GetOrderHistoryAsync();
         _ = await api.RecurringBuy.GetOrderAsync(ExampleAlgoOrderId);
