@@ -32,6 +32,6 @@ public enum OkxSignalBotSuborderState : byte
     /// <summary>
     /// Cancelled
     /// </summary>
-    [Map("cancelled")]
+    [Map("cancelled", "canceled")]
     Cancelled = 5,
 }

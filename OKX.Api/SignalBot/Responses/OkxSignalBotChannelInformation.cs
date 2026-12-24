@@ -5,6 +5,9 @@
 /// </summary>
 public record OkxSignalBotChannelInformation
 {
+    /// <summary>Exclude the signal token from diagnostic text.</summary>
+    public override string ToString() => $"{nameof(OkxSignalBotChannelInformation)} {{ SignalChannelId = {SignalChannelId} }}";
+
     /// <summary>
     /// Signal Channel Id
     /// </summary>

@@ -14,8 +14,11 @@ Reviewed `1dd5dd0..7059447` (5.6.1001 to the 5.6.1224 candidate). **Publication 
 8. **Recurring Buy complete** — [Nine commands](./reference/recurring-buy.md#command-acknowledgements), including single and batch stops. Existing read-only query semantics retained.
 9. **Grid complete** — [Eleven commands](./reference/grid.md#command-acknowledgements). Four require item status. Seven require matching IDs and endpoint-specific fields. Queries and calculations unchanged.
 10. **Review checkpoint complete** — R5–R6, Recurring Buy and Grid rechecked below. Publication remains on hold.
-11. **Signal Bot next**, then Block — Review each mutation against its own response table. Preserve documented empty successes and distinguish order, strategy and signal IDs.
-12. **Final review** — Verify compatibility, docs, both targets, offline suite and the final package against the release commit.
+11. **Signal Bot complete** — [Nine commands](./reference/signal-bot.md#command-acknowledgements) and [sub-order reconciliation](./reference/signal-bot.md#sub-order-lifecycle). Keep channel, strategy, signal order and exchange order IDs separate. Existing numeric methods retained.
+12. **Block next** — Recheck RFQ and quote actions, single vs batch results and timestamp-only bulk acknowledgements. Preserve documented empty results. Review Signal Bot and Block together before release.
+13. **Final review** — Verify compatibility, docs, both targets, offline suite and the final package against the release commit.
+
+Signal Bot evidence: 28 of the initial 33 tests failed before fixes. The 62 new cases include contradictory stop replies, matching signals, statusless changes, valid empty placements, optional deadline headers and exact text IDs from triggered events through cancellation and lookup. Rechecked the R2 instrument-list choice and documented [conflicting OKX tables and examples](./reference/signal-bot.md#inputs-and-migration). Do not infer percentage-based margin changes or automatic TP/SL removal. Both Release targets, examples and tests built without warnings; all 1,439 offline tests passed. No live commands or publication.
 
 Grid evidence: 19 initial cases failed before fixes. The 58 new offline cases cover status and identity checks, partial stops, the signed ten-stop array, explicit cancellation, spot top-ups, income precision and market vs partial close. Corrected a contradictory close fixture and added a real change to the optional trigger-array test and example. See [funding caveats and input migration](./reference/grid.md#inputs-and-migration). Both Release targets, tests and examples built without warnings. All 1,377 offline tests passed. No live commands or publication.
 

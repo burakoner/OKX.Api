@@ -42,6 +42,14 @@ public record OkxSignalBotSuborder
     [JsonProperty("ordId")]
     public long SuborderId { get; set; }
 
+    /// <summary>The exact signalOrdId for lookup and cancellation. Not the exchange ordId.</summary>
+    [JsonProperty("clOrdId")]
+    public string SignalOrderId { get; set; } = string.Empty;
+
+    /// <summary>Order tag.</summary>
+    [JsonProperty("tag")]
+    public string Tag { get; set; } = string.Empty;
+
     /// <summary>
     /// Algo order created time, Unix timestamp format in milliseconds, e.g. 1597026383085
     /// </summary>

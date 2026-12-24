@@ -105,13 +105,14 @@ public abstract class OkxBaseRestClient : RestApiClient
     private readonly AsyncLocal<bool> _readingAcknowledgement = new();
 
     internal async Task<RestCallResult<JToken>> SendAcknowledgementRequestAsync(Uri uri, ParameterCollection parameters,
-        CancellationToken ct)
+        CancellationToken ct, long? expiryTimestamp = null)
     {
         try
         {
             _readingAcknowledgement.Value = true;
             return await SendRawRequestAsync<JToken>(uri, HttpMethod.Post, ct, signed: true,
-                bodyParameters: parameters).ConfigureAwait(false);
+                bodyParameters: parameters, headerParameters: expiryTimestamp.HasValue
+                    ? new() { ["expTime"] = expiryTimestamp.Value.ToOkxString() } : null).ConfigureAwait(false);
         }
         finally
         {

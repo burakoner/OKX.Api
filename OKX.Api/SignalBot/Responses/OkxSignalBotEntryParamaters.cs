@@ -14,18 +14,24 @@ public record OkxSignalBotEntryParamaters
     /// <summary>
     /// Entry type
     /// </summary>
-    [JsonProperty("entryType")]
+    [JsonProperty("entryType", DefaultValueHandling = DefaultValueHandling.Ignore)]
     public OkxSignalBotEntryType EntryType { get; set; }
 
     /// <summary>
     /// Amount per order. Only applicable to entryType in 2/3
     /// </summary>
-    [JsonProperty("amt")]
+    [JsonProperty("amt", NullValueHandling = NullValueHandling.Ignore)]
     public string Amount { get; set; } = string.Empty;
 
     /// <summary>
     /// Amount ratio per order. Only applicable to entryType in 4/5
     /// </summary>
-    [JsonProperty("ratio")]
+    [JsonProperty("ratio", NullValueHandling = NullValueHandling.Ignore)]
     public string Ratio { get; set; } = string.Empty;
+
+    /// <summary>Omit unused amount settings.</summary>
+    public bool ShouldSerializeAmount() => !string.IsNullOrEmpty(Amount);
+
+    /// <summary>Omit unused ratio settings.</summary>
+    public bool ShouldSerializeRatio() => !string.IsNullOrEmpty(Ratio);
 }

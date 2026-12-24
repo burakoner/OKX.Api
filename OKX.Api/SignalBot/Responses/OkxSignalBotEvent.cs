@@ -5,6 +5,13 @@
 /// </summary>
 public record OkxSignalBotEvent
 {
+    /// <summary>Original alert message. May contain private signal data.</summary>
+    [JsonProperty("alertMsg")]
+    public string AlertMessage { get; set; } = string.Empty;
+
+    /// <summary>Keep alert payloads and processing messages out of diagnostic text.</summary>
+    public override string ToString() => $"{nameof(OkxSignalBotEvent)} {{ AlgoId = {AlgoId}, EventStatus = {EventStatus} }}";
+
     /// <summary>
     /// Algo ID
     /// </summary>
@@ -32,7 +39,7 @@ public record OkxSignalBotEvent
     /// <summary>
     /// Event timestamp of update. Unix timestamp format in milliseconds, e.g. 1597026383085
     /// </summary>
-    [JsonProperty("eventUtime")]
+    [JsonProperty("eventUtime"), JsonConverter(typeof(LongAsStringNullableConverter))]
     public long? UpdateTimestamp { get; set; }
 
     /// <summary>

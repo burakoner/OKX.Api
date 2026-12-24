@@ -22,4 +22,10 @@ public record OkxSignalBotExitParamaters
     /// </summary>
     [JsonProperty("slPct")]
     public string StopLossPercentage { get; set; } = string.Empty;
+
+    /// <summary>Do not send an implicit empty TP setting.</summary>
+    public bool ShouldSerializeTakeProfitPercentage() => !string.IsNullOrEmpty(TakeProfitPercentage);
+
+    /// <summary>Do not send an implicit empty SL setting.</summary>
+    public bool ShouldSerializeStopLossPercentage() => !string.IsNullOrEmpty(StopLossPercentage);
 }
