@@ -136,8 +136,17 @@ For GLP-A/B, start with [GetGlpV2OverviewAsync](https://www.okx.com/docs-v5/en/#
 [GLP-C](https://www.okx.com/docs-v5/en/#overview-global-liquidity-program-glp-c) requires a whitelisted account. Each endpoint allows five calls per second per user.
 
 - `GetGlpCEligibleInstrumentsAsync` and `GetGlpCEnrollmentStatisticsAsync` use SPOT or PERP. Identify instruments by type and ID together. A missing page or a missing, null or non-Boolean `hasNextPage` fails the lookup; do not assume the last page was reached.
-- **EnrollGlpCInstrumentsAsync changes the entire participant's enrollment immediately.** It requires Trade permission. Withdrawal is unsupported. Even with `Success=true`, check both `EnrolledInstruments` and `FailedInstruments` against the requested set. Reconcile ambiguous results before taking further action.
 - `GetGlpCMinuteAssessmentAsync`, `GetGlpCHourlyInstrumentAssessmentAsync` and `GetGlpCHourlyAssessmentSummaryAsync` take inclusive UTC Unix milliseconds within the last 72 hours. Instrument code takes precedence over ID. Hourly summaries return SWAP for PERP. Treat in-progress hours as provisional and delayed data as unavailable.
+
+#### GLP-C enrollment
+
+[`EnrollGlpCInstrumentsAsync`](https://www.okx.com/docs-v5/en/#overview-global-liquidity-program-glp-c-post-enroll-glp-c-instruments) requires Trade permission and applies to the entire participant starting in the current minute. **Withdrawal is not supported.** OKX includes instruments already enrolled in `EnrolledInstruments`.
+
+Send one or more distinct `(InstrumentType, InstrumentId)` pairs. The client rejects duplicate pairs before sending. SPOT and PERP with the same ID are distinct. Matching is exact and independent of response order.
+
+- `Success=true` means OKX returned code zero, both lists and exactly one readable outcome per requested pair. **Check `FailedInstruments`**: some or even all pairs may have been rejected. In the official example, SPOT BTC-USDT is enrolled and PERP BTC-USDT is not.
+- `Success=false` does not mean nothing changed. Missing, malformed, repeated, conflicting or unexpected entries fail the check. Inspect `Data` if present: readable rows are retained in their original lists, including duplicates or unexpected pairs, even on a server error. They are evidence for reconciliation, not a confirmed result. No readable rows means no `Data`.
+- The client does not replay enrollment. Before another submission, [check registered instruments](https://www.okx.com/docs-v5/en/#overview-global-liquidity-program-glp-c-get-glp-c-eligible-instruments) with `GetGlpCEligibleInstrumentsAsync` (filter 2, separately for each type). Check every page. This query only lists instruments tradable by the account; absence alone does not establish rejection.
 
 #### Deprecated GLP endpoints
 

@@ -7,11 +7,12 @@ namespace OKX.Api.Tests.Contracts;
 
 public class GlpProgramTests
 {
-    private static OkxRestApiClient Client(LocalOkxRestServer server) =>
+    private static OkxRestApiClient Client(LocalOkxRestServer server, bool raw = false) =>
         new(new OkxRestApiOptions(new OkxApiCredentials("key", "secret", "pass"))
         {
             BaseAddress = server.BaseAddress,
             AutoTimestamp = false,
+            RawResponse = raw,
             RateLimitingBehavior = RateLimitingBehavior.Fail,
         });
 
@@ -92,7 +93,8 @@ public class GlpProgramTests
     [Theory]
     [InlineData("null")]
     [InlineData("""{"enrolledInsts":[],"failedInsts":[]}""")]
-    [InlineData("""{"enrolledInsts":[{"instType":"SPOT","instId":"BTC-USDT"}]}""")]
+    [InlineData("[]")]
+    [InlineData("""{"enrolledInsts":[null],"failedInsts":[{}]}""")]
     public async Task EnrollmentWithoutAnOutcomeDoesNotConfirmSuccess(string data)
     {
         using var server = new LocalOkxRestServer(new()
@@ -102,7 +104,178 @@ public class GlpProgramTests
         var result = await Client(server).Account.EnrollGlpCInstrumentsAsync([
             new() { InstrumentType = "SPOT", InstrumentId = "BTC-USDT" }]);
         Assert.False(result.Success);
+        Assert.Null(result.Data);
         Assert.Single(server.Requests);
+    }
+
+    private const string EnrollRoute = "POST /api/v5/users/glp-c/enroll-instruments";
+    private const string Spot = """{"instType":"SPOT","instId":"BTC-USDT"}""";
+    private const string Perp = """{"instType":"PERP","instId":"BTC-USDT"}""";
+
+    private static OkxGlpCInstrument Btc(string type) => new() { InstrumentType = type, InstrumentId = "BTC-USDT" };
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData(",\"failedInsts\":null", true)]
+    [InlineData(",\"failedInsts\":{}", true)]
+    [InlineData("", false)]
+    [InlineData(",\"enrolledInsts\":false", false)]
+    public async Task Enrollment_MissingOrInvalidListPreservesOtherList(string other, bool enrolled)
+    {
+        var key = enrolled ? "enrolledInsts" : "failedInsts";
+        var json = $$$"""{"code":"0","data":{"{{{key}}}":[{{{Spot}}}]{{{other}}}}}""";
+        using var server = new LocalOkxRestServer(new() { [EnrollRoute] = json });
+        var result = await Client(server).Account.EnrollGlpCInstrumentsAsync([Btc("SPOT")]);
+        Assert.Single(server.Requests);
+        Assert.False(result.Success);
+        Assert.Equal(Btc("SPOT"), Assert.Single(enrolled ? result.Data.EnrolledInstruments : result.Data.FailedInstruments));
+        Assert.Empty(enrolled ? result.Data.FailedInstruments : result.Data.EnrolledInstruments);
+    }
+
+    [Theory]
+    [InlineData(Spot, "")]
+    [InlineData("", Perp)]
+    [InlineData(Spot, Spot)]
+    [InlineData(Spot + "," + Spot, "")]
+    [InlineData("", Perp + "," + Perp)]
+    [InlineData(Spot + "," + Perp, Perp)]
+    [InlineData(Spot, """{"instType":"PERP","instId":"ETH-USDT"}""")]
+    [InlineData(Spot, """{"instType":"PERP","instId":"btc-usdt"}""")]
+    [InlineData(Spot + "," + Perp, """{"instType":"SPOT","instId":"ETH-USDT"}""")]
+    public async Task Enrollment_RequiresEachRequestedPairExactlyOnce(string enrolled, string failed)
+    {
+        var json = $$$"""{"code":"0","data":{"enrolledInsts":[{{{enrolled}}}],"failedInsts":[{{{failed}}}]}}""";
+        using var server = new LocalOkxRestServer(new() { [EnrollRoute] = json });
+        var result = await Client(server, raw: true).Account.EnrollGlpCInstrumentsAsync([Btc("SPOT"), Btc("PERP")]);
+
+        Assert.Single(server.Requests);
+        Assert.False(result.Success);
+        Assert.Null(result.Error?.Code);
+        Assert.Equal(json, result.Raw);
+        Assert.NotNull(result.Data);
+        Assert.Equal(JArray.Parse($"[{enrolled}]").Count, result.Data.EnrolledInstruments.Count);
+        Assert.Equal(JArray.Parse($"[{failed}]").Count, result.Data.FailedInstruments.Count);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("false")]
+    [InlineData("{}")]
+    [InlineData("""{"instType":"PERP"}""")]
+    [InlineData("""{"instId":"BTC-USDT"}""")]
+    [InlineData("""{"instType":"SWAP","instId":"BTC-USDT"}""")]
+    [InlineData("""{"instType":"PERP","instId":" "}""")]
+    [InlineData("""{"instType":"PERP","instId":null}""")]
+    [InlineData("""{"instType":"PERP","instId":{}}""")]
+    [InlineData("""{"instType":"PERP","instId":123}""")]
+    public async Task Enrollment_MalformedRowsDoNotHideEitherList(string invalid)
+    {
+        var json = $$$"""{"code":"0","data":{"enrolledInsts":[{{{invalid}}},{{{Spot}}}],"failedInsts":[{{{Perp}}}]}}""";
+        using var server = new LocalOkxRestServer(new() { [EnrollRoute] = json });
+        var result = await Client(server).Account.EnrollGlpCInstrumentsAsync([Btc("SPOT"), Btc("PERP")]);
+        Assert.Single(server.Requests);
+        Assert.False(result.Success);
+        Assert.True(string.IsNullOrEmpty(result.Raw));
+        Assert.Equal(Btc("SPOT"), Assert.Single(result.Data.EnrolledInstruments));
+        Assert.Equal(Btc("PERP"), Assert.Single(result.Data.FailedInstruments));
+    }
+
+    [Theory]
+    [InlineData("", "", null)]
+    [InlineData("\"code\":false,", "", null)]
+    [InlineData("\"code\":\"00\",", "", null)]
+    [InlineData("\"code\":\"2\",", "partial", 2)]
+    [InlineData("\"code\":\"50030\",", "rejected", 50030)]
+    public async Task Enrollment_InvalidOrRejectedEnvelopeKeepsReportedRows(string code, string message, int? errorCode)
+    {
+        var json = $$$"""{ {{{code}}}"msg":"{{{message}}}","data":{"enrolledInsts":[{{{Spot}}}],"failedInsts":[{{{Perp}}}]}}""";
+        using var server = new LocalOkxRestServer(new() { [EnrollRoute] = json });
+        var result = await Client(server).Account.EnrollGlpCInstrumentsAsync([Btc("SPOT"), Btc("PERP")]);
+        Assert.Single(server.Requests);
+        Assert.False(result.Success);
+        Assert.Equal(errorCode, result.Error?.Code);
+        if (errorCode.HasValue) Assert.Equal(message, result.Error?.Message);
+        Assert.True(string.IsNullOrEmpty(result.Raw));
+        Assert.Equal(Btc("SPOT"), Assert.Single(result.Data.EnrolledInstruments));
+        Assert.Equal(Btc("PERP"), Assert.Single(result.Data.FailedInstruments));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Enrollment_OutOfOrderReportsCoverBothTypesWithoutReenumeration(bool enrolled)
+    {
+        const string reversed = "[" + Perp + "," + Spot + "]";
+        var json = $$$"""{"code":"0","data":{"enrolledInsts":{{{(enrolled ? reversed : "[]")}}},"failedInsts":{{{(enrolled ? "[]" : reversed)}}}}}""";
+        using var server = new LocalOkxRestServer(new() { [EnrollRoute] = json });
+        var enumerations = 0;
+        IEnumerable<OkxGlpCInstrument> Source()
+        {
+            Assert.Equal(1, ++enumerations);
+            var item = Btc("SPOT");
+            yield return item;
+            item.InstrumentType = "PERP";
+            yield return item;
+        }
+
+        var result = await Client(server).Account.EnrollGlpCInstrumentsAsync(Source());
+        var request = Assert.Single(server.Requests);
+        Assert.Contains("OK-ACCESS-SIGN", request.Headers.Keys);
+        Assert.True(JToken.DeepEquals(JObject.Parse("""{"instsToEnroll":[""" + Spot + "," + Perp + "]}"), JObject.Parse(request.Body)));
+        Assert.True(result.Success);
+        Assert.Equal(new[] { Btc("PERP"), Btc("SPOT") }, enrolled ? result.Data.EnrolledInstruments : result.Data.FailedInstruments);
+        Assert.Empty(enrolled ? result.Data.FailedInstruments : result.Data.EnrolledInstruments);
+    }
+
+    [Theory]
+    [InlineData(200, true)]
+    [InlineData(403, true)]
+    [InlineData(403, false)]
+    public async Task Enrollment_ServerErrorCannotConfirmAccountCalls(int status, bool raw)
+    {
+        const string json = """{"code":"50030","msg":"rejected","data":{"enrolledInsts":[""" + Spot + """]}}""";
+        using var server = new LocalOkxRestServer(new()
+        {
+            [EnrollRoute] = json,
+            ["GET /api/v5/users/glp-c/enroll/stats"] = json
+        }, (System.Net.HttpStatusCode)status);
+        var account = Client(server, raw).Account;
+        var result = await account.EnrollGlpCInstrumentsAsync([Btc("SPOT")]);
+        Assert.False(result.Success);
+        Assert.Equal(50030, result.Error?.Code);
+        Assert.Equal("rejected", result.Error?.Message);
+        Assert.Equal(raw ? json : "", result.Raw);
+        Assert.Equal(Btc("SPOT"), Assert.Single(result.Data.EnrolledInstruments));
+        var stats = await account.GetGlpCEnrollmentStatisticsAsync("SPOT");
+        Assert.False(stats.Success);
+        Assert.Equal(50030, stats.Error?.Code);
+        Assert.Null(stats.Data);
+        Assert.Equal(2, server.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Enrollment_MissingErrorMessageDoesNotExposeResponseBody()
+    {
+        const string json = """{"code":"50030","msg":"","data":{"private":"unexpected","failedInsts":[""" + Spot + """]}}""";
+        using var server = new LocalOkxRestServer(new() { [EnrollRoute] = json });
+        var result = await Client(server).Account.EnrollGlpCInstrumentsAsync([Btc("SPOT")]);
+        Assert.Single(server.Requests);
+        Assert.False(result.Success);
+        Assert.Equal("OKX error 50030", result.Error?.Message);
+        Assert.Null(result.Error?.Data);
+        Assert.True(string.IsNullOrEmpty(result.Raw));
+        Assert.Equal(Btc("SPOT"), Assert.Single(result.Data.FailedInstruments));
+    }
+
+    [Fact]
+    public async Task Enrollment_DuplicateInputRejectedBeforeSending()
+    {
+        using var server = new LocalOkxRestServer(new());
+        var account = Client(server).Account;
+        await Assert.ThrowsAsync<ArgumentException>("instruments", () =>
+            account.EnrollGlpCInstrumentsAsync([Btc("SPOT"), Btc("PERP"), Btc("SPOT")]));
+        Assert.Empty(server.Requests);
     }
 
     [Fact]

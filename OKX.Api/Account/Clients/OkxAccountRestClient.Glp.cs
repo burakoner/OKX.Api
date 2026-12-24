@@ -44,26 +44,99 @@ public partial class OkxAccountRestClient
 
     /// <summary>
     /// Enroll for the entire participant starting this minute. Requires Trade permission.
-    /// Withdrawal is unsupported. Inspect FailedInstruments even on success.
+    /// Withdrawal is unsupported. Supply each (type, ID) once. Success means every pair was
+    /// accounted for, not that all enrolled. Inspect both lists even on failure; reconcile before retrying.
     /// </summary>
     public async Task<RestCallResult<OkxGlpCEnrollment>> EnrollGlpCInstrumentsAsync(
         IEnumerable<OkxGlpCInstrument> instruments, CancellationToken ct = default)
     {
         if (instruments is null) throw new ArgumentNullException(nameof(instruments));
+        var pending = new HashSet<(string Type, string Id)>();
         var items = instruments.Select(item =>
         {
-            if (item is null || string.IsNullOrWhiteSpace(item.InstrumentId))
+            var id = item?.InstrumentId;
+            if (item is null || string.IsNullOrWhiteSpace(id))
                 throw new ArgumentException("Each GLP-C instrument requires an ID.", nameof(instruments));
-            ValidateGlpCType(item.InstrumentType);
-            return new { instType = item.InstrumentType, instId = item.InstrumentId };
+            var type = item.InstrumentType;
+            ValidateGlpCType(type);
+            if (!pending.Add((type, id!)))
+                throw new ArgumentException("Supply each GLP-C instrument type and ID only once.", nameof(instruments));
+            return new { instType = type, instId = id };
         }).ToArray();
         if (items.Length == 0) throw new ArgumentException("Supply at least one instrument.", nameof(instruments));
 
-        var result = await ProcessModelRequestAsync<OkxGlpCEnrollment>(GetUri("api/v5/users/glp-c/enroll-instruments"), HttpMethod.Post, ct,
+        var result = await SendRawRequestAsync<JToken>(GetUri("api/v5/users/glp-c/enroll-instruments"), HttpMethod.Post, ct,
             signed: true, bodyParameters: new() { ["instsToEnroll"] = items }).ConfigureAwait(false);
-        if (result.Success && (result.Data == null || (result.Data.EnrolledInstruments.Count == 0 && result.Data.FailedInstruments.Count == 0)))
-            return new(result.Request, result.Response, result.Raw ?? "", new ServerError("OKX returned no GLP-C enrollment outcome."));
-        return result;
+        // ApiSharp also supplies raw bodies for non-2xx responses when RawResponse is off.
+        var raw = Options.RawResponse ? result.Raw ?? "" : "";
+        if (!result.Success)
+            return new(result.Request, result.Response, (result.Error as GlpCEnrollmentError)?.Outcomes, raw, result.Error);
+
+        var data = (result.Data as JObject)?["data"] as JObject;
+        var outcome = ReadEnrollment(data, pending, out var complete);
+        var error = complete && pending.Count == 0 ? null :
+            new ServerError("Inconsistent OKX GLP-C enrollment results. Reconcile enrollment before retrying.");
+        return new(result.Request, result.Response, outcome, raw, error);
+    }
+
+    private static OkxGlpCEnrollment? ReadEnrollment(JObject? data, HashSet<(string Type, string Id)>? pending, out bool complete)
+    {
+        var outcome = new OkxGlpCEnrollment();
+        complete = ReadList(data?["enrolledInsts"], outcome.EnrolledInstruments);
+        complete &= ReadList(data?["failedInsts"], outcome.FailedInstruments);
+        return outcome.EnrolledInstruments.Count == 0 && outcome.FailedInstruments.Count == 0 ? null : outcome;
+
+        bool ReadList(JToken? list, List<OkxGlpCInstrument> destination)
+        {
+            if (list is not JArray rows) return false;
+            var valid = true;
+            foreach (var row in rows)
+            {
+                if (row is not JObject obj ||
+                    obj["instType"] is not JValue { Value: string type } || type is not ("SPOT" or "PERP") ||
+                    obj["instId"] is not JValue { Value: string id } || string.IsNullOrWhiteSpace(id))
+                {
+                    valid = false;
+                    continue;
+                }
+                destination.Add(new() { InstrumentType = type, InstrumentId = id });
+                if (pending != null && !pending.Remove((type, id))) valid = false;
+            }
+            return valid;
+        }
+    }
+
+    // ApiSharp skips deserialization on errors, even when OKX reports individual outcomes.
+    // Keep the error path intact, without enabling raw responses or sharing state across calls.
+    private sealed class GlpCEnrollmentError(ServerError error, OkxGlpCEnrollment? outcomes)
+        : ServerError(error.Code, error.Message, error.Data)
+    {
+        internal OkxGlpCEnrollment? Outcomes { get; } = outcomes;
+    }
+
+    /// <inheritdoc />
+    protected override async Task<ServerError?> TryParseErrorAsync(JToken message)
+    {
+        var error = await base.TryParseErrorAsync(message).ConfigureAwait(false);
+        return error is null ? null : KeepEnrollmentOutcomes(message, error);
+    }
+
+    /// <inheritdoc />
+    protected override Error ParseErrorResponse(JToken message)
+    {
+        var error = base.ParseErrorResponse(message);
+        return error is ServerError server ? KeepEnrollmentOutcomes(message, server) : error;
+    }
+
+    private static ServerError KeepEnrollmentOutcomes(JToken message, ServerError error)
+    {
+        if (message is not JObject envelope || envelope["data"] is not JObject data ||
+            (data["enrolledInsts"] is not JArray && data["failedInsts"] is not JArray))
+            return error;
+        if (error.Code is int code && code != 0 && OkxResponseCode.TryRead(envelope["code"], out var reported)
+            && code == reported && (envelope["msg"] is not JValue { Value: string msg } || string.IsNullOrWhiteSpace(msg)))
+            error.Message = $"OKX error {code}";
+        return new GlpCEnrollmentError(error, ReadEnrollment(data, null, out bool _));
     }
 
     /// <summary>GLP-C registration counts for SPOT or PERP.</summary>
